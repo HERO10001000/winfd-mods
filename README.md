@@ -92,7 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\utf8zip-mod\test\run_tests
 
 - **Naoto.T 氏**: WinFD の作者（https://www.starseed.ne.jp/winfd/ ）
 - **ghhin 氏**: WinFD β627 非公式累積修正パッチの作者。改造の土台にした p5 を公開している（https://github.com/ghhin/winfd-patches ）
-- **柳 直樹 氏**: WinFD 用の拡張モジュール `WfdTool.dll`（シェアウェア）の作者。この改造は WfdTool.dll の関数を名前で扱うだけで、ファイルは含めていない
+- **柳 直樹 氏**: WinFD 用の拡張モジュール `WfdTool.dll`（シェアウェア）の作者（http://homepage2.nifty.com/NYanagi/WfdTool.html 。WinFD の公式サイトのダウンロードのページ https://www.starseed.ne.jp/winfd/download.html からリンクされているが、今は見られない）。この改造は WfdTool.dll の関数を名前で扱うだけで、ファイルは含めていない
 - **秋田 稔 氏**: 7-zip32.dll（統合アーカイバ仕様の 7-Zip ライブラリ）の作者。7z 対応では、7-zip32.dll 9.22.00.02 の関数名を書き換えて `UNGCA32.DLL` として使う
 - **x@rgs（Y.R.Takanashi）氏**: 7-zip32.dll 文字化け対策版の作者（https://frostmoon.sakura.ne.jp/7-zip32_ungarbled/ 、https://github.com/ytakanashi/7-zip32_ungarbled ）
   - 文字化け対策版には、**市丸 剛 氏**（64bit 化）、**Yak! 氏**（UTF-8-MAC 対応パッチ）の成果も含まれている
