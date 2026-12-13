@@ -27,3 +27,4 @@ wfdu_nozip
 # test outputs
 utf8zip-mod/test/dd/
 utf8zip-mod/test/z/*/
+dist/

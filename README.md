@@ -10,6 +10,9 @@
 
 作者の環境での導入状態と、新しいパッチが出たときの手順は [改造メモ.md](改造メモ.md) にあります。
 
+## 無保証
+**この改造（ソース、スクリプト、ビルド済みの `version.dll` を含む）は無保証です。** 「現状のまま」提供し、動作・正確さ・特定の目的への適合性について、明示・黙示を問わず一切保証しません。この改造を使ったこと、または使えなかったことによって生じた損害（ファイルの消失・破損、データの損失、システムの不具合などを含む）について、作者は一切の責任を負いません。ご自身の判断と責任でお使いください。正式な条件は [LICENSE](LICENSE)（MIT License）の英文に従います。
+
 ## 注意事項
 - **この改造は、WinFD の公式版ではなく、非公式パッチ版を土台にしています。** 対象は、WinFD 1.05b Build 627 に、ghhin 氏の非公式累積修正パッチ p5（「ヘルプ → バージョン情報」で `Version 1.05b 627 p5` と表示されるもの）を当てた `WinFD.exe` です。
   - 非公式パッチ: https://github.com/ghhin/winfd-patches （2026-12-08 のコミット `ce7d12b` の内容を使いました）
@@ -33,10 +36,19 @@
 
 WinFD 本体と、改造した `WinFD.exe` は含めていません。`WinFD.exe` は、`7z-mod/Build-WinFD7z.ps1` で手元の p5 から作ります。
 
+## ビルド済みの version.dll
+Unicode ファイル名対応と UTF-8 zip 対応の `version.dll`（32bit）は、GitHub の Releases から入手できます。自分でビルドする必要はありません。
+
+- 配布ファイル: `wfdu-v5.zip`（`version.dll`、`LICENSE`、`README.txt`）
+- `version.dll` の SHA-256: `ae046fd878dffd88fb4e76cd3476823dc4f7177da44a290e8d2767478b930f78`
+- このリポジトリの `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると、同じ SHA-256 のファイルができます。
+- 電子署名はしていません。入手したら、SHA-256 を確かめてから使ってください。
+- 上の「無保証」のとおり、動作は保証しません。
+
 ## 使い方の概要
 1. WinFD 1.05b Build 627 を入手し、非公式パッチ p5 を当てる。
 2. 7z 対応: `7z-mod/Build-WinFD7z.ps1` で `WinFD.exe` を書き換え、`UNGCA32.DLL` を作る（[7z-mod/README.md](7z-mod/README.md)）。
-3. Unicode ファイル名・UTF-8 zip 対応: `version.dll` をビルドし（下記）、WinFD.exe と同じフォルダに置く。
+3. Unicode ファイル名・UTF-8 zip 対応: Releases の `version.dll`（または自分でビルドしたもの）を、WinFD.exe と同じフォルダに置く。
 4. UTF-8 zip をより広く読むには、文字化け対策版の 32bit `7-zip32.dll` も WinFD.exe と同じフォルダに置く。
 
 元に戻すには、置いたファイルを消し、元の `WinFD.exe` に戻します。
