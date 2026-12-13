@@ -674,6 +674,7 @@ static int WINAPI H_DrawTextA(HDC dc, LPCSTR s, int c, LPRECT rc, UINT fmt)
 
 #include "shlink.c"
 #include "clipbd.c"
+#include "heapfix.c"
 
 /* 7-zip32.dll 19.00+ calls SetDefaultDllDirectories(SYSTEM32 | USER_DIRS) for the
    whole process; WinFD could then no longer load archiver DLLs / WfdTool.dll from
@@ -726,6 +727,7 @@ static HOOK g_hooks[] = {
     { "LoadLibraryExW", (void *)H_LoadLibraryExW, HK_K32 },
     { "GetProcAddress", (void *)H_GetProcAddress, HK_K32 },
     { "FreeLibrary", (void *)H_FreeLibrary, HK_K32 | HK_MAIN_ONLY },
+    { "LocalAlloc", (void *)H_LocalAlloc, HK_K32 | HK_MAIN_ONLY },
     { "SHFileOperationA", (void *)H_SHFileOperationA, HK_SH32 },
     { "ShellExecuteA", (void *)H_ShellExecuteA, HK_SH32 },
     { "ShellExecuteExA", (void *)H_ShellExecuteExA, HK_SH32 },
