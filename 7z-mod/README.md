@@ -122,7 +122,7 @@ WinFD は統合アーカイバ DLL の名前・API 接頭辞・拡張子を固�
 
 - 改造版では GCA 書庫は開けない。
 - 7z ではパス無視展開（WinFD の「ディレクトリを無視」）が効かず、常にフォルダ構成付きで展開される。
-- 7-zip32.dll 9.22 は 2017 年版のため、新しい 7-Zip の特殊なフィルタ付き書庫は読めない可能性がある。その場合は非公式の新版 ytakanashi/7-zip32_ungarbled（https://github.com/ytakanashi/7-zip32_ungarbled）の 32bit 版 7-zip32.dll を `-SevenZipDll` に指定する。関数名が全て `SevenZip*` で始まればスクリプトの汎用処理で変換できる（ハッシュ未検証の警告が出る）。
+- 7-zip32.dll 9.22 は 2017 年版のため、新しい 7-Zip の特殊なフィルタ付き書庫は読めない可能性がある。その場合は非公式の新版 ytakanashi/7-zip32_ungarbled（<https://github.com/ytakanashi/7-zip32_ungarbled>）の 32bit 版 7-zip32.dll を `-SevenZipDll` に指定する。関数名が全て `SevenZip*` で始まればスクリプトの汎用処理で変換できる（ハッシュ未検証の警告が出る）。
 - 書庫を作成（圧縮）する操作は未検証。GCA の枠はもともと展開専用。
 
 ## 7. 入手元
