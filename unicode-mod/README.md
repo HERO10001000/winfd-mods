@@ -101,7 +101,7 @@ WinFD.exe は、ファイルをクリップボードに入れるとき、DROPFIL
 WinFD の右クリックメニューの「（ファイル名） のプロパティ」「マークファイルのプロパティ」を選んでも、何も開かなかった。**これは元の WinFD の不具合で、普通の名前でも、`version.dll` がなくても起きる**（`test_prop` の元になった試験で、改造なしの状態で確認した）。
 
 - 原因: WinFD はプロパティを `WfdTool.dll` の `OpenPropSheet(HWND, LPCSTR リスト)` で開く。`OpenPropSheet` はシェルの右クリックメニューを作って「properties」を実行するが、`IContextMenu::QueryContextMenu` にメニューの入れ先として NULL を渡している。今の Windows はこれを受け付けないので、何も開かずに終わる。
-- 対策: WinFD.exe が `WfdTool.dll` から `OpenPropSheet` を取得すると、`src\propsheet.c` の代わりの関数を返す。`WfdTool.dll` のバイナリは書き換えない（関数名で差し替えるだけ）。
+- 対策: WinFD.exe が `WfdTool.dll` から `OpenPropSheet` を取得すると、`src\propsheet.c` の代わりの関数を返す。`WfdTool.dll` のバイナリは書き換えない（関数名で差し替えるだけ）。確認したのは WfdTool.dll 1.22.9.10 だけ（下の「WfdTool.dll の機能と対応状況」を参照）。
   - 1 つのファイル: `SHObjectProperties(SHOP_FILEPATH)`
   - 同じフォルダの複数のファイル: `SHCreateDataObject` ＋ `SHMultiFileProperties`（1 つの画面にまとめて表示）
   - 別々のフォルダのファイル: 1 つずつ `SHObjectProperties`
@@ -110,6 +110,8 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
 - `wfdu.log` があれば `properties: OpenPropSheet replaced`、`properties: SHObjectProperties -> 1` などと記録する。
 
 ## WfdTool.dll の機能と対応状況
+> **確認した版**: WfdTool.dll 1.22.9.10（1999-10-09、SHA-256 `e70a394137bbf1ed40c9f6cf485e1e3d4a9e7e95cf38ef224dd463ff0479d295`）と WfdTlex.dll 1.22.10.9（SHA-256 `2981e3248544afccd449de64bcb98266316a422cad8b6918ad555bda05c10d87`） だけ。WfdTool.dll の最新版ではない。作者の環境では最新版が安定して動かないため、わざとこの少し古い版を使っている。ほかの版の WfdTool.dll では確認していない。
+
 `WfdTool.dll` は WinFD のフォルダにあるので、起動時から A 版 API の変換の対象になっている。WinFD.exe が使う機能の対応状況は次のとおり。
 
 | 機能 | 処理 | 状態 |
