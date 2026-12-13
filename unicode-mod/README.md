@@ -17,7 +17,7 @@ WinFD は CP932（Shift-JIS）専用の ANSI プログラムです。絵文字�
 | v7 | 2026-12-13 | クリップボードへのコピーを修正（Explorer に貼り付けられなかった） |
 | v8 | 2026-12-13 | プロパティが開かない不具合を修正（元の WinFD の不具合） |
 
-- WinFD 上での確認: 一覧表示・ファイル操作・7z・終了処理（v4、2026-12-11）。コピーと貼り付け・ファイル名の文字のコピー・ドラッグ・ショートカット（v7、2026-12-13）。
+- WinFD 上での確認: 一覧表示・ファイル操作・7z・終了処理（v4、2026-12-11）。コピーと貼り付け・ファイル名の文字のコピー・ドラッグ・ショートカット（v7、2026-12-13）。プロパティ（1 つ・絵文字の名前・マークした複数のファイル。v8、2026-12-13）。
 - 自動テスト（v8）: test.exe 38/38、test_arc.exe 7/7、test_free、render_cmp、test_clip.exe 11/11、test_wfdtool.exe 6/6、test_prop.exe 9/9、zip の test_zip.exe 34/34（2 通り）。
 - 旧版は `C:\app\WinFD627\version_v4.dll` ～ `version_v7.dll` として残してある。
 
@@ -106,7 +106,7 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
   - 同じフォルダの複数のファイル: `SHCreateDataObject` ＋ `SHMultiFileProperties`（1 つの画面にまとめて表示）
   - 別々のフォルダのファイル: 1 つずつ `SHObjectProperties`
   - リストは外字 4 バイトの変換で W 版にするので、絵文字などを含む名前も正しく表示される。
-- `test\test_prop.c` で、普通の名前・絵文字の名前・2 つのファイルのそれぞれでプロパティの画面が開き、題名に本来の名前が出ることを確認した（9 項目）。
+- `test\test_prop.c` で、普通の名前・絵文字の名前・2 つのファイルのそれぞれでプロパティの画面が開き、題名に本来の名前が出ることを確認した（9 項目）。WinFD 上でも、普通のファイル・`😀絵文字.txt`・「マークファイルのプロパティ」の 3 つで正しく開くことを確認した（2026-12-13）。
 - `wfdu.log` があれば `properties: OpenPropSheet replaced`、`properties: SHObjectProperties -> 1` などと記録する。
 
 ## WfdTool.dll の機能と対応状況
@@ -117,7 +117,7 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
 | ショートカット作成 | `CreateShortCut` → `IShellLinkA` | v6 で対応。試験と WinFD 上で確認 |
 | クリップボードへのコピー・切り取り | WinFD.exe 自身が ANSI の DROPFILES を作る | v7 で対応。試験と WinFD 上で確認 |
 | ドラッグ | `DoDragAction`。パスを `MultiByteToWideChar` で変換し、`ParseDisplayName` → データオブジェクト | 対応済み。WinFD 上で確認 |
-| プロパティ | `OpenPropSheet` | v8 で代わりの関数に差し替え（元の WinFD の不具合も直る）。試験で確認 |
+| プロパティ | `OpenPropSheet` | v8 で代わりの関数に差し替え（元の WinFD の不具合も直る）。試験と WinFD 上で確認 |
 | ごみ箱へ移動・元に戻す | `SHFileOperationA` | 対応済み |
 | 「送る」メニュー | `SHGetPathFromIDListA`、`ParseDisplayName` 経由 | 変換は効くはず（コードを読んで確認） |
 | ファイルを開く／保存のダイアログ | `GetOpenFileNameA`（comdlg32 は Windows の DLL なので変換しない） | 絵文字などの名前は `?` になる（未対応） |
