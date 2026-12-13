@@ -1,0 +1,29 @@
+# build outputs
+unicode-mod/build/
+utf8zip-mod/test/run/
+*.exe
+*.dll
+*.DLL
+*.lib
+*.pdb
+*.obj
+
+# third-party downloads (get them from their distributors; see README.md)
+7z-mod/original/
+utf8zip-mod/original/
+
+# WinFD itself and private files
+WinFD.exe
+WinFD.org
+WinFD_*.exe
+WinFD_p5.bak
+WinFD.CFG
+WinFD.hlp
+License.txt
+シリアル.txt
+*.log
+wfdu_nozip
+
+# test outputs
+utf8zip-mod/test/dd/
+utf8zip-mod/test/z/*/
