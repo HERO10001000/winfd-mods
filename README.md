@@ -21,13 +21,14 @@
   - p5 の SHA-256: `56fe73591c4de25dc597ea28715ec3f41b4f4272f332c7ae3e5a8c7fd0743de4`
 - 7z 対応のスクリプトは、書き換え位置をバイト列で探すので、パッチなしの 627 と 6.19 にも適用できました。ただし、実際に WinFD を使って確かめたのは p5 だけです。
 - `version.dll` は exe を書き換えないので、p5 以外の版でも動く見込みがあります。ただし、確かめたのは p5 だけです。
-- **WinFD に付属する拡張機能 DLL（`WfdTool.dll`）は、少し古い版だけで確認しています。** 作者の環境では WfdTool.dll の最新版が安定して動かないため、わざとこの版を使っています。ほかの版の WfdTool.dll では確認していません。
+- **WinFD 用の拡張モジュール `WfdTool.dll` は、少し古い版だけで確認しています。** `WfdTool.dll` は WinFD に付属するものではなく、柳 直樹 氏が作ったシェアウェアです。作者の環境では WfdTool.dll の最新版が安定して動かないため、わざとこの版を使っています。ほかの版の WfdTool.dll では確認していません。
   - WfdTool.dll 1.22.9.10（1999-10-09 付け、SHA-256 `e70a394137bbf1ed40c9f6cf485e1e3d4a9e7e95cf38ef224dd463ff0479d295`）
   - WfdTlex.dll 1.22.10.9（SHA-256 `2981e3248544afccd449de64bcb98266316a422cad8b6918ad555bda05c10d87`）
   - ショートカット作成とプロパティの対応は、WfdTool.dll の関数を名前で扱うので、ほかの版でも動く見込みはあります。
-- この改造は、WinFD の作者、非公式パッチの作者、7-zip32 の各作者のいずれとも関係がありません。この改造について、これらの方々に問い合わせないでください。
+- この改造は、WinFD の作者、非公式パッチの作者、WfdTool.dll の作者、7-zip32 の各作者のいずれとも関係がありません。この改造について、これらの方々に問い合わせないでください。
 - 動作は保証しません。使う前に、元の `WinFD.exe` と大事なデータをバックアップしてください。コピー・移動・削除・展開の動作は、まずテスト用のファイルで確かめてください。
 - WinFD はシェアウェアです。WinFD 付属の使用許諾契約書（`License.txt`）に従い、使用料を支払って使ってください。
+- `WfdTool.dll` もシェアウェアです。作者の条件に従って使ってください。
 
 ## 既知の問題（元の WinFD の不具合）
 次の問題は、この改造とは関係のない、**元の WinFD 1.05b Build 627 の不具合**です。この改造では直していません。
@@ -48,6 +49,7 @@
 | --- | --- |
 | WinFD 1.05b Build 627（`wfd_b627.exe`） | https://www.starseed.ne.jp/winfd/beta/index.html |
 | 非公式パッチ p5 | https://github.com/ghhin/winfd-patches |
+| `WfdTool.dll`（柳 直樹 氏作の WinFD 用拡張モジュール。シェアウェア。ショートカット作成・プロパティなどで使う） | WinFD の公式サイトのリンク先からは、今はダウンロードできません。非公式のサイトからは入手できます |
 | 7-ZIP32.DLL 9.22.00.02（`7z922002.zip`。7z 対応で使う） | https://www.madobe.net/archiver/lib/7-zip32.html |
 | 7-zip32.dll 文字化け対策版 26.04.00.01（UTF-8 zip 対応で使う。なくても、目印のある UTF-8 の zip は読める） | https://frostmoon.sakura.ne.jp/7-zip32_ungarbled/ |
 
@@ -90,6 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\utf8zip-mod\test\run_tests
 
 - **Naoto.T 氏**: WinFD の作者（https://www.starseed.ne.jp/winfd/ ）
 - **ghhin 氏**: WinFD β627 非公式累積修正パッチの作者。改造の土台にした p5 を公開している（https://github.com/ghhin/winfd-patches ）
+- **柳 直樹 氏**: WinFD 用の拡張モジュール `WfdTool.dll`（シェアウェア）の作者。この改造は WfdTool.dll の関数を名前で扱うだけで、ファイルは含めていない
 - **秋田 稔 氏**: 7-zip32.dll（統合アーカイバ仕様の 7-Zip ライブラリ）の作者。7z 対応では、7-zip32.dll 9.22.00.02 の関数名を書き換えて `UNGCA32.DLL` として使う
 - **x@rgs（Y.R.Takanashi）氏**: 7-zip32.dll 文字化け対策版の作者（https://frostmoon.sakura.ne.jp/7-zip32_ungarbled/ 、https://github.com/ytakanashi/7-zip32_ungarbled ）
   - 文字化け対策版には、**市丸 剛 氏**（64bit 化）、**Yak! 氏**（UTF-8-MAC 対応パッチ）の成果も含まれている
@@ -101,4 +104,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\utf8zip-mod\test\run_tests
 ## ライセンス
 このリポジトリのソース・スクリプト・文書・試験用ファイルは、[MIT License](LICENSE) で公開します。
 
-MIT License が及ぶのは、このリポジトリに含まれるファイルだけです。WinFD 本体、非公式パッチ、7-zip32.dll（LGPL）、LMZIP32.DLL などは、それぞれの作者の条件に従います。
+MIT License が及ぶのは、このリポジトリに含まれるファイルだけです。WinFD 本体、非公式パッチ、WfdTool.dll、7-zip32.dll（LGPL）、LMZIP32.DLL などは、それぞれの作者の条件に従います。
