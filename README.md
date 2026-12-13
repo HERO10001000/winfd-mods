@@ -49,7 +49,7 @@
 | --- | --- |
 | WinFD 1.05b Build 627（`wfd_b627.exe`） | https://www.starseed.ne.jp/winfd/beta/index.html |
 | 非公式パッチ p5 | https://github.com/ghhin/winfd-patches |
-| `WfdTool.dll`（柳 直樹 氏作の WinFD 用拡張モジュール。シェアウェア。ショートカット作成・プロパティなどで使う） | WinFD の公式サイトのリンク先からは、今はダウンロードできません。非公式のサイトからは入手できます |
+| `WfdTool.dll`（柳 直樹 氏作の WinFD 用拡張モジュール。シェアウェア。ショートカット作成・プロパティなどで使う） | WinFD の公式サイトのリンク先からは、今はダウンロードできません。非公式のサイトから入手できます: https://hccweb6.bai.ne.jp/booboo/download.html |
 | 7-ZIP32.DLL 9.22.00.02（`7z922002.zip`。7z 対応で使う） | https://www.madobe.net/archiver/lib/7-zip32.html |
 | 7-zip32.dll 文字化け対策版 26.04.00.01（UTF-8 zip 対応で使う。なくても、目印のある UTF-8 の zip は読める） | https://frostmoon.sakura.ne.jp/7-zip32_ungarbled/ |
 

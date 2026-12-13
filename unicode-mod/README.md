@@ -110,7 +110,7 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
 - `wfdu.log` があれば `properties: OpenPropSheet replaced`、`properties: SHObjectProperties -> 1` などと記録する。
 
 ## WfdTool.dll の機能と対応状況
-`WfdTool.dll` は、柳 直樹 氏が作った WinFD 用の拡張モジュール（シェアウェア）で、WinFD には付属していない。WinFD の公式サイトのリンク先からは今はダウンロードできないが、非公式のサイトからは入手できる。このリポジトリには含めていない。
+`WfdTool.dll` は、柳 直樹 氏が作った WinFD 用の拡張モジュール（シェアウェア）で、WinFD には付属していない。WinFD の公式サイトのリンク先からは今はダウンロードできないが、非公式のサイト（https://hccweb6.bai.ne.jp/booboo/download.html）からは入手できる。このリポジトリには含めていない。
 
 > **確認した版**: WfdTool.dll 1.22.9.10（1999-10-09、SHA-256 `e70a394137bbf1ed40c9f6cf485e1e3d4a9e7e95cf38ef224dd463ff0479d295`）と WfdTlex.dll 1.22.10.9（SHA-256 `2981e3248544afccd449de64bcb98266316a422cad8b6918ad555bda05c10d87`） だけ。WfdTool.dll の最新版ではない。作者の環境では最新版が安定して動かないため、わざとこの少し古い版を使っている。ほかの版の WfdTool.dll では確認していない。
 
