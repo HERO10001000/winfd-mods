@@ -28,3 +28,4 @@ wfdu_nozip
 utf8zip-mod/test/dd/
 utf8zip-mod/test/z/*/
 dist/
+unicode-mod/test-run/

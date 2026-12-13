@@ -670,6 +670,10 @@ static int WINAPI H_DrawTextA(HDC dc, LPCSTR s, int c, LPRECT rc, UINT fmt)
 #define HK_USER 8
 #define HK_NOT_MAIN 0x10     /* do not install in WinFD.exe itself */
 #define HK_MAIN_ONLY 0x20    /* install only in WinFD.exe */
+#define HK_OLE 0x40
+
+#include "shlink.c"
+#include "clipbd.c"
 
 /* 7-zip32.dll 19.00+ calls SetDefaultDllDirectories(SYSTEM32 | USER_DIRS) for the
    whole process; WinFD could then no longer load archiver DLLs / WfdTool.dll from
@@ -683,6 +687,7 @@ static BOOL WINAPI H_SetDefaultDllDirectories(DWORD fl)
 typedef struct { const char *name; void *hook; BYTE flags; FARPROC real; } HOOK;
 static HOOK g_hooks[] = {
     { "FindFirstFileA", (void *)H_FindFirstFileA, HK_K32 },
+    { "CoCreateInstance", (void *)H_CoCreateInstance, HK_OLE },
     { "SetDefaultDllDirectories", (void *)H_SetDefaultDllDirectories, HK_K32 | HK_NOT_MAIN },
     { "FindNextFileA", (void *)H_FindNextFileA, HK_K32 },
     { "FindFirstFileExA", (void *)H_FindFirstFileExA, HK_K32 },
@@ -730,18 +735,22 @@ static HOOK g_hooks[] = {
     { "ExtTextOutA", (void *)H_ExtTextOutA, HK_GDI },
     { "TextOutA", (void *)H_TextOutA, HK_GDI },
     { "DrawTextA", (void *)H_DrawTextA, HK_USER },
+    { "SetClipboardData", (void *)H_SetClipboardData, HK_USER },
 };
 #define NHOOKS (sizeof g_hooks / sizeof g_hooks[0])
 
 static int caller_is_main(void *ra) { return (ULONG_PTR)ra >= g_mainLo && (ULONG_PTR)ra < g_mainHi; }
 
 #include "zipredir.c"
+#include "propsheet.c"
 
 static FARPROC WINAPI H_GetProcAddress(HMODULE h, LPCSTR name)
 {
     FARPROC r = GetProcAddress(h, name);
-    if (r && HIWORD((ULONG_PTR)name) && caller_is_main(__builtin_return_address(0)))
+    if (r && HIWORD((ULONG_PTR)name) && caller_is_main(__builtin_return_address(0))) {
         r = zip_redirect(h, name, r);
+        r = prop_redirect(h, name, r);
+    }
     if (r && HIWORD((ULONG_PTR)name)) {
         for (unsigned i = 0; i < NHOOKS; i++) {
             if (g_hooks[i].real == r && !lstrcmpA(g_hooks[i].name, name)) {
@@ -769,7 +778,8 @@ static int patch_module(HMODULE m, BOOL isMain)
     for (IMAGE_IMPORT_DESCRIPTOR *id = (IMAGE_IMPORT_DESCRIPTOR *)(base + dd->VirtualAddress); id->Name; id++) {
         const char *dll = (const char *)(base + id->Name);
         BYTE grp = !lstrcmpiA(dll, "kernel32.dll") ? HK_K32 : !lstrcmpiA(dll, "shell32.dll") ? HK_SH32 :
-                   !lstrcmpiA(dll, "gdi32.dll") ? HK_GDI : !lstrcmpiA(dll, "user32.dll") ? HK_USER : 0;
+                   !lstrcmpiA(dll, "gdi32.dll") ? HK_GDI : !lstrcmpiA(dll, "user32.dll") ? HK_USER :
+                   !lstrcmpiA(dll, "ole32.dll") ? HK_OLE : 0;
         if (!grp || !id->FirstThunk) continue;
         IMAGE_THUNK_DATA32 *iat = (IMAGE_THUNK_DATA32 *)(base + id->FirstThunk);
         IMAGE_THUNK_DATA32 *oft = id->OriginalFirstThunk ? (IMAGE_THUNK_DATA32 *)(base + id->OriginalFirstThunk) : NULL;
@@ -978,7 +988,8 @@ static void init_hooks(void)
     g_user = GetModuleHandleW(L"user32.dll");
     for (unsigned i = 0; i < NHOOKS; i++) {
         HMODULE m = (g_hooks[i].flags & HK_SH32) ? g_sh32 : (g_hooks[i].flags & HK_GDI) ? g_gdi :
-                    (g_hooks[i].flags & HK_USER) ? g_user : g_k32;
+                    (g_hooks[i].flags & HK_USER) ? g_user :
+                    (g_hooks[i].flags & HK_OLE) ? GetModuleHandleW(L"ole32.dll") : g_k32;
         g_hooks[i].real = m ? GetProcAddress(m, g_hooks[i].name) : NULL;
     }
     g_epm = (PFN_EPM)GetProcAddress(g_k32, "K32EnumProcessModules");

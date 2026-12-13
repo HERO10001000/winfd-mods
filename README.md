@@ -5,7 +5,8 @@
 | 改造 | 内容 | 方式 | 詳細 |
 | --- | --- | --- | --- |
 | 7z 対応 | 7z 書庫を展開せずに閲覧・展開する | exe の 3 か所を書き換え ＋ 7-zip32.dll を `UNGCA32.DLL` に改名して置く | [7z-mod/README.md](7z-mod/README.md) |
-| Unicode ファイル名対応 | 絵文字・`é`・`〜`・ハングルなどを含むファイル名を扱う。一覧での正しい表示、終了時に固まる不具合の対策も含む | `version.dll` の代役（exe は変更しない） | [unicode-mod/README.md](unicode-mod/README.md) |
+| Unicode ファイル名対応 | 絵文字・`é`・`〜`・ハングルなどを含むファイル名を扱う。一覧での表示、ショートカット作成、クリップボードへのコピー、プロパティにも対応 | `version.dll` の代役（exe は変更しない） | [unicode-mod/README.md](unicode-mod/README.md) |
+| 元の WinFD の不具合の修正 | 終了時に固まってプロセスが残る不具合と、右クリックメニューの「プロパティ」が何も開かない不具合（どちらも今の Windows で起きる元の WinFD の不具合） | `version.dll` に含む | [unicode-mod/README.md](unicode-mod/README.md) |
 | UTF-8 の zip 対応 | zip の中の UTF-8 のファイル名を正しく扱う | `version.dll` が zip の処理を 7-zip32 に回す | [utf8zip-mod/README.md](utf8zip-mod/README.md) |
 
 作者の環境での導入状態と、新しいパッチが出たときの手順は [改造メモ.md](改造メモ.md) にあります。
@@ -39,8 +40,8 @@ WinFD 本体と、改造した `WinFD.exe` は含めていません。`WinFD.exe
 ## ビルド済みの version.dll
 Unicode ファイル名対応と UTF-8 zip 対応の `version.dll`（32bit）は、GitHub の Releases から入手できます。自分でビルドする必要はありません。
 
-- 配布ファイル: `wfdu-v5.zip`（`version.dll`、`LICENSE`、`README.txt`）
-- `version.dll` の SHA-256: `ae046fd878dffd88fb4e76cd3476823dc4f7177da44a290e8d2767478b930f78`
+- 配布ファイル: `wfdu-v8.zip`（`version.dll`、`LICENSE`、`README.txt`）
+- `version.dll` の SHA-256: `516f646efe7c8158b3d8af23112afaf84e20cbdd28e913273080d61333989942`
 - このリポジトリの `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると、同じ SHA-256 のファイルができます。
 - 電子署名はしていません。入手したら、SHA-256 を確かめてから使ってください。
 - 上の「無保証」のとおり、動作は保証しません。
@@ -59,10 +60,12 @@ Python 3 が必要です。C コンパイラには、pip の `ziglang` パッケ
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\setup-env.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\unicode-mod\build.ps1 -Python C:\temp\wfdu-venv\Scripts\python.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\unicode-mod\run_tests.ps1 -WinFD <WinFDのフォルダ>
 powershell -NoProfile -ExecutionPolicy Bypass -File .\utf8zip-mod\test\run_tests.ps1 -Python C:\temp\wfdu-venv\Scripts\python.exe -WinFD <WinFDのフォルダ> [-SevenZipDll <文字化け対策版の7-zip32.dll>]
 ```
 - `unicode-mod\build\version.dll` ができます。
-- zip の試験は、WinFD のフォルダから `LMZIP32.DLL` と `UNGCA32.DLL` を写して、別の作業フォルダで行います。
+- 試験は、WinFD のフォルダから `WfdTool.dll`・`WfdTlex.dll`・`UNGCA32.DLL`・`LMZIP32.DLL` を写して、別の作業フォルダで行います。動作中の WinFD のファイルには触れません。
+- `unicode-mod\run_tests.ps1` は、クリップボードを上書きして最後に空にします。また、プロパティの画面を一瞬開いて閉じます。
 
 `testdata/` には、WinFD で手で試すためのファイル（7z、Unicode 名、UTF-8 の zip）があります。
 

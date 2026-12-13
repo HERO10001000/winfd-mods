@@ -1,17 +1,30 @@
 # wfdu — WinFD Unicode ファイル名対応
 
 WinFD は CP932（Shift-JIS）専用の ANSI プログラムです。絵文字・`é`・`〜`（U+301C）・ハングルなど、CP932 で表せない文字を含むファイル名を扱えません。
-`version.dll` の代役を WinFD のフォルダに置いてファイル名を変換し、これらのファイルを一覧・表示・コピー・移動・削除・展開できるようにしたものです。
+`version.dll` の代役を WinFD のフォルダに置いてファイル名を変換し、これらのファイルを一覧・表示・コピー・移動・削除・展開できるようにしたものです。あわせて、元の WinFD が今の Windows で起こす不具合のいくつかも直します。
 
 - 作成: 2026-12-11
 - 対象: `C:\app\WinFD627\WinFD.exe`（1.05b 627 p5 + 7z 改造。exe 本体は変更していない）
-- 状態: 自動テスト合格（test.exe 38/38、test_arc.exe 7/7、test_free、render_cmp）。WinFD での実使用（一覧表示・ファイル操作・7z・終了処理）も問題なし（v4、2026-12-11 確認）
-- 最新: v5（2026-12-13）。UTF-8 の zip 対応を追加した（`..\utf8zip-mod\README.md`）。v4 は `C:\app\WinFD627\version_v4.dll` として残してある。
+- 最新: v8（2026-12-13）
+
+| 版 | 日付 | 内容 |
+| --- | --- | --- |
+| v1〜v2 | 2026-12-11 | ファイル名の変換（開く・コピー・移動・削除・展開など） |
+| v3 | 2026-12-11 | 終了時に固まる不具合の対策（元の WinFD の不具合） |
+| v4 | 2026-12-11 | 一覧で本来の文字を表示する |
+| v5 | 2026-12-13 | UTF-8 の zip 対応（`..\utf8zip-mod\README.md`） |
+| v6 | 2026-12-13 | ショートカット作成で名前が化ける問題を修正 |
+| v7 | 2026-12-13 | クリップボードへのコピーを修正（Explorer に貼り付けられなかった） |
+| v8 | 2026-12-13 | プロパティが開かない不具合を修正（元の WinFD の不具合） |
+
+- WinFD 上での確認: 一覧表示・ファイル操作・7z・終了処理（v4、2026-12-11）。コピーと貼り付け・ファイル名の文字のコピー・ドラッグ・ショートカット（v7、2026-12-13）。
+- 自動テスト（v8）: test.exe 38/38、test_arc.exe 7/7、test_free、render_cmp、test_clip.exe 11/11、test_wfdtool.exe 6/6、test_prop.exe 9/9、zip の test_zip.exe 34/34（2 通り）。
+- 旧版は `C:\app\WinFD627\version_v4.dll` ～ `version_v7.dll` として残してある。
 
 ## 導入・削除
 - 導入: `build\version.dll` を WinFD.exe と同じフォルダに置く。
 - 削除: その `version.dll` を消す（WinFD 終了後）。完全に元の動作に戻る。
-- ログ: 同じフォルダに `wfdu.log` があるあいだだけ、横取りしたモジュールを記録する。
+- ログ: 同じフォルダに `wfdu.log` があるあいだだけ、横取りしたモジュールや処理を記録する。
 
 ## 仕組み
 1. WinFD は `VERSION.dll` を静的に読み込む。`version.dll` は KnownDLLs にないので、exe のフォルダにある代役が先に読まれる。本物の機能は `%windir%\System32\version.dll`（WOW64 では SysWOW64）に中継する。
@@ -20,10 +33,12 @@ WinFD は CP932（Shift-JIS）専用の ANSI プログラムです。絵文字�
    - `%windir%` 内の DLL は、CompanyName が Microsoft のものは除外する。UNLHA32 / UNRAR32 などのサードパーティー製は対象にする。
    - Windows が自分で読み込んだシェル拡張（WinRAR・7-Zip の右クリックメニューなど）は対象外にする。
 4. 横取りする API:
-   - **kernel32**: `FindFirstFile(Ex)A`, `FindNextFileA`, `CreateFileA`, `DeleteFileA`, `Create/RemoveDirectory(Ex)A`, `CopyFile(Ex)A`, `MoveFile(Ex)A`, `Get/SetFileAttributes(Ex)A`, `Set/GetCurrentDirectoryA`, `GetFullPathNameA`, `GetShort/LongPathNameA`, `GetTempPathA`, `GetTempFileNameA`, `SearchPathA`, `FindFirstChangeNotificationA`, `GetDiskFreeSpace(Ex)A`, `GetDriveTypeA`, `GetVolumeInformationA`, `WinExec`, `_lopen`, `MultiByteToWideChar`, `WideCharToMultiByte`（WinFD.exe 本体には入れない）, `LoadLibrary(Ex)A/W`, `GetProcAddress`
+   - **kernel32**: `FindFirstFile(Ex)A`, `FindNextFileA`, `CreateFileA`, `DeleteFileA`, `Create/RemoveDirectory(Ex)A`, `CopyFile(Ex)A`, `MoveFile(Ex)A`, `Get/SetFileAttributes(Ex)A`, `Set/GetCurrentDirectoryA`, `GetFullPathNameA`, `GetShort/LongPathNameA`, `GetTempPathA`, `GetTempFileNameA`, `SearchPathA`, `FindFirstChangeNotificationA`, `GetDiskFreeSpace(Ex)A`, `GetDriveTypeA`, `GetVolumeInformationA`, `WinExec`, `_lopen`, `MultiByteToWideChar`, `WideCharToMultiByte`（WinFD.exe 本体には入れない）, `LoadLibrary(Ex)A/W`, `GetProcAddress`, `FreeLibrary`（WinFD.exe 本体だけ）, `SetDefaultDllDirectories`（書庫 DLL だけ）
    - **shell32**: `SHFileOperationA`, `ShellExecute(Ex)A`, `SHGetFileInfoA`, `DragQueryFileA`, `SHGetPathFromIDListA`
+   - **user32 / gdi32**: `ExtTextOutA`, `TextOutA`, `DrawTextA`, `SetClipboardData`
+   - **ole32**: `CoCreateInstance`
    - **version**: `GetFileVersionInfo(Size)(Ex)A`
-   - `GetProcAddress` も横取りするので、p5 パッチが動的に取得する `MultiByteToWideChar` なども変換される。
+   - `GetProcAddress` も横取りするので、p5 パッチが動的に取得する `MultiByteToWideChar` なども変換される。WinFD.exe が書庫 DLL や `WfdTool.dll` から取得する一部の関数は、代わりの関数に差し替える（v5、v8）。
 
 ## 文字の変換方式
 | 元の文字 | A 側での表現 |
@@ -54,7 +69,7 @@ WinFD には、DLL を「`GetModuleHandle` で見つからなくなるまで `Fr
 - 足りない字形は Windows のフォントリンクが補う。ＭＳ ゴシックで、絵文字（白黒）・é・〜・ハングルの表示を確認済み。
 - `test\render_cmp.c` で、代役 DLL のあり／なしを画素単位で比較した。違いは印の枠の中だけで、枠の外の文字は 1 ドットも動かない。
   - ただし、外字表示のときは文字の背景の帯が 1 ドット高かった。普通の行と同じ高さにそろったので、その分だけは変わる。
-- まだ外字のまま表示されるもの: タイトルバー、ステータスバー、ツリー、ダイアログの入力欄など（`SetWindowTextA` / `SendMessageA` で設定される文字）。
+- まだ外字のまま表示されるもの: タイトルバー、ステータスバー、ツリー、ダイアログの入力欄、右クリックメニューの項目名など（`SetWindowTextA` / `SendMessageA` / メニュー関数で設定される文字）。
 
 ## UTF-8 の zip 対応（v5、2026-12-13）
 WinFD.exe が `LMZIP32.DLL` / `UNZIP32.DLL` から zip を開く関数を取得すると、`src\zipredir.c` の関数を返す。処理は 7-zip32（WinFD フォルダの `7-zip32.dll`、なければ `UNGCA32.DLL`）が行うので、zip の中の UTF-8 の名前も正しく扱える。
@@ -63,21 +78,77 @@ WinFD.exe が `LMZIP32.DLL` / `UNZIP32.DLL` から zip を開く関数を取得�
 - 書庫 DLL からの `SetDefaultDllDirectories` の呼び出しは、何もせず成功を返すようにした。7-zip32 ungarbled 版が、プロセス全体の DLL 検索先を変えてしまうため。
 - `wfdu_nozip` という空ファイルを置くと、zip の処理だけ元の LMZIP32 に戻せる。
 
+## ショートカット作成（v6、2026-12-13）
+WinFD は、ショートカットを拡張機能 DLL `WfdTool.dll` の `CreateShortCut` で作る。`CreateShortCut` は `CoCreateInstance(CLSID_ShellLink, IID_IShellLinkA)` を使う。ANSI の文字列は Windows のシェルが自分で変換するので、絵文字などを含む名前では、リンク先・説明・作業フォルダが外字に化けていた（`test\test_wfdtool.c` で再現した）。
+
+- `CoCreateInstance`（ole32）を横取りし、`IShellLinkA` を求められたら、本物の `IShellLinkW` を包んだ `IShellLinkA` を返す（`src\shlink.c`）。すべての文字列を、外字 4 バイトの変換で W 版に渡す。
+- `IPersistFile` など、ほかのインターフェースは本物のオブジェクトがそのまま返す。
+- `WfdTool.dll` のバイナリには依存しない。`IShellLinkA` を使うモジュールなら、どれでも同じように効く。`IShellLinkW` を使うモジュールには何もしない。
+- `wfdu.log` があれば `IShellLinkA wrapped` と記録する。
+
+## クリップボード（v7、2026-12-13）
+WinFD.exe は、ファイルをクリップボードに入れるとき、DROPFILES 構造体を自分で ANSI 形式（`fWide = 0`）で作る（627 p5 では 0x46DA50）。WfdTool の `ClipBoardCopy` は使っていない。
+絵文字などの名前は外字 4 バイトのまま入るので、Explorer は CP932 として読んで存在しないパスと判断し、貼り付けても何も起きなかった（2026-12-13 に利用者が確認）。ファイル名を文字としてコピーした場合（CF_TEXT）も、ほかのソフトでは外字に化けていた。
+
+- `SetClipboardData`（user32）を横取りする（`src\clipbd.c`）。
+- CF_HDROP が ANSI で外字 4 バイトを含むときは、Unicode の DROPFILES（`fWide = TRUE`）に作り直して渡す。
+- CF_TEXT が外字 4 バイトを含むときは、本来の文字の CF_UNICODETEXT も一緒に入れる。CF_TEXT はそのまま残すので、WinFD 自身が貼り付けるときは従来どおり動く。
+- 外字 4 バイトを含まないデータは、何も変えずに渡す。
+- `test\test_clip.c` で、WinFD と同じ形で入れて、Explorer と同じ形で読み戻せることを確認した（11 項目）。WinFD 上でも、Explorer への貼り付けとメモ帳への貼り付けを確認した。
+- `wfdu.log` があれば `clipboard: CF_HDROP rebuilt as Unicode` などと記録する。
+
+## プロパティ（v8、2026-12-13）
+WinFD の右クリックメニューの「（ファイル名） のプロパティ」「マークファイルのプロパティ」を選んでも、何も開かなかった。**これは元の WinFD の不具合で、普通の名前でも、`version.dll` がなくても起きる**（`test_prop` の元になった試験で、改造なしの状態で確認した）。
+
+- 原因: WinFD はプロパティを `WfdTool.dll` の `OpenPropSheet(HWND, LPCSTR リスト)` で開く。`OpenPropSheet` はシェルの右クリックメニューを作って「properties」を実行するが、`IContextMenu::QueryContextMenu` にメニューの入れ先として NULL を渡している。今の Windows はこれを受け付けないので、何も開かずに終わる。
+- 対策: WinFD.exe が `WfdTool.dll` から `OpenPropSheet` を取得すると、`src\propsheet.c` の代わりの関数を返す。`WfdTool.dll` のバイナリは書き換えない（関数名で差し替えるだけ）。
+  - 1 つのファイル: `SHObjectProperties(SHOP_FILEPATH)`
+  - 同じフォルダの複数のファイル: `SHCreateDataObject` ＋ `SHMultiFileProperties`（1 つの画面にまとめて表示）
+  - 別々のフォルダのファイル: 1 つずつ `SHObjectProperties`
+  - リストは外字 4 バイトの変換で W 版にするので、絵文字などを含む名前も正しく表示される。
+- `test\test_prop.c` で、普通の名前・絵文字の名前・2 つのファイルのそれぞれでプロパティの画面が開き、題名に本来の名前が出ることを確認した（9 項目）。
+- `wfdu.log` があれば `properties: OpenPropSheet replaced`、`properties: SHObjectProperties -> 1` などと記録する。
+
+## WfdTool.dll の機能と対応状況
+`WfdTool.dll` は WinFD のフォルダにあるので、起動時から A 版 API の変換の対象になっている。WinFD.exe が使う機能の対応状況は次のとおり。
+
+| 機能 | 処理 | 状態 |
+| --- | --- | --- |
+| ショートカット作成 | `CreateShortCut` → `IShellLinkA` | v6 で対応。試験と WinFD 上で確認 |
+| クリップボードへのコピー・切り取り | WinFD.exe 自身が ANSI の DROPFILES を作る | v7 で対応。試験と WinFD 上で確認 |
+| ドラッグ | `DoDragAction`。パスを `MultiByteToWideChar` で変換し、`ParseDisplayName` → データオブジェクト | 対応済み。WinFD 上で確認 |
+| プロパティ | `OpenPropSheet` | v8 で代わりの関数に差し替え（元の WinFD の不具合も直る）。試験で確認 |
+| ごみ箱へ移動・元に戻す | `SHFileOperationA` | 対応済み |
+| 「送る」メニュー | `SHGetPathFromIDListA`、`ParseDisplayName` 経由 | 変換は効くはず（コードを読んで確認） |
+| ファイルを開く／保存のダイアログ | `GetOpenFileNameA`（comdlg32 は Windows の DLL なので変換しない） | 絵文字などの名前は `?` になる（未対応） |
+
 ## 制限
-- 一覧以外のタイトルバー・ツリー・ダイアログの入力欄などでは、変換した文字は外字（四角など）2 文字で表示される。
+- 一覧以外のタイトルバー・ツリー・ダイアログの入力欄・右クリックメニューの項目名などでは、変換した文字は外字（四角など）2 文字で表示される。
 - 名前の変更で新しく絵文字を入力することはできない。既存の文字を残したままの変更はできる。外字 2 文字の片方だけを消すと名前が壊れる。
 - 外字（EUDC）を 2 文字続けて入力すると、変換結果と区別できない場合がある。
 - 1 つの名前が 259 バイトを超えると、従来どおり `?` に置き換わる。
+- 「ファイルを開く／保存」のダイアログでは、絵文字などの名前は `?` になる。
 
 ## ファイル
 | パス | 内容 |
 | --- | --- |
 | `src\wfdu.c`, `src\version.def` | 代役 DLL のソース |
-| `src\zipredir.c` | zip を 7-zip32 で処理する部分（v5。`wfdu.c` が `#include` する） |
-| `test\test.c` | ファイル操作のテスト（作業フォルダを引数に指定） |
-| `test\test_arc.c` | 書庫 DLL（UNGCA32 = 7-zip32）のテスト |
+| `src\zipredir.c` | zip を 7-zip32 で処理する部分（v5） |
+| `src\shlink.c` | ショートカット用の `IShellLinkA` の代役（v6） |
+| `src\clipbd.c` | クリップボードの `SetClipboardData` の処理（v7） |
+| `src\propsheet.c` | `OpenPropSheet` の代わりの関数（v8） |
+| `test\test.c` | ファイル操作の試験 |
+| `test\test_arc.c` | 書庫 DLL（UNGCA32 = 7-zip32）の試験 |
+| `test\test_free.c` | 終了時の無限ループの再現と対策の試験 |
+| `test\render_cmp.c`, `test\render_test.c` | 表示の画素比較 |
+| `test\test_clip.c` | クリップボードの試験（クリップボードを使い、最後に空にする） |
+| `test\test_wfdtool.c` | `WfdTool.dll` のショートカット作成の試験 |
+| `test\test_prop.c` | プロパティの試験（プロパティの画面を開いて、すぐ閉じる） |
 | `build.ps1` | ビルド（Python の `ziglang` パッケージが必要） |
+| `run_tests.ps1` | すべての試験を、別の作業フォルダで実行する |
 | `build\` | ビルド結果 |
+
+`src\` の `zipredir.c`・`shlink.c`・`clipbd.c`・`propsheet.c` は、`wfdu.c` が `#include` する。
 
 ## ビルド
 ```powershell
@@ -87,5 +158,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Python C:\temp\wf
 ```
 
 ## テスト
-`test.exe` と `version.dll` を同じフォルダに置き、空の作業フォルダ（ASCII のパス）を指定して実行する。
-`version.dll` を外して実行すると、従来の WinFD と同じ失敗が再現する（36 項目中 21 項目が失敗）。
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File run_tests.ps1 -WinFD <WfdTool.dll・WfdTlex.dll・UNGCA32.DLL があるフォルダ>
+```
+- `build\` の試験と `version.dll` を、`test-run\` という作業フォルダに写して実行する。動作中の WinFD のファイルには触れない。
+- `WfdTool.dll` や `UNGCA32.DLL` が見つからないときは、それを使う試験を飛ばす。
+- `test_clip` はクリップボードを上書きして、最後に空にする。`test_prop` はプロパティの画面を一瞬開いて閉じる。
+- `version.dll` を外して `test.exe` を実行すると、従来の WinFD と同じ失敗が再現する（36 項目中 21 項目が失敗）。
+- zip の試験は `..\utf8zip-mod\test\run_tests.ps1` で行う。
