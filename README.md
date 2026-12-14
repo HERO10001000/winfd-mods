@@ -62,7 +62,7 @@ Unicode ファイル名対応と UTF-8 zip 対応の `version.dll`（32bit）は
 
 - 配布ファイル: `wfdu-v10.zip`（`version.dll`、`LICENSE`、`README.txt`）
 - `version.dll`（v10）の SHA-256: `46124ad80111ed352a3cdb7d152225db65e1f220ea14ccefbc5a5198d2cc0ea4`
-- v11（簡体字・絵文字などの後ろに空白が見える問題の修正）は、まだ Releases に置いていません。今の `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると v11 ができます（SHA-256 `ef00af10582a28b40353b1b02f3db58fdd15d02287d63c606b3b03cf5d93369b`）。
+- v11（簡体字・絵文字などの後ろに空白が見える問題の修正）と v12（パスに CP932 に無い文字があると、メディア再生ができない問題の修正）は、まだ Releases に置いていません。今の `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると v12 ができます（SHA-256 `dfe3213b4c2c9198731cafc67ea04f4493b13ec1db8fd66badc5276297274177`）。
 - v10 には、ビュワーの検索で固まる不具合の対策（v9）と、濁点などの結合文字を含む名前の表示の修正（v10）が入っています。
 - 電子署名はしていません。入手したら、SHA-256 を確かめてから使ってください。
 - 上の「無保証」のとおり、動作は保証しません。

@@ -5,7 +5,7 @@ WinFD は CP932（Shift-JIS）専用の ANSI プログラムです。絵文字�
 
 - 作成: 2026-12-11
 - 対象: `C:\app\WinFD627\WinFD.exe`（1.05b 627 p5 + 7z 改造。exe 本体は変更していない）
-- 最新: v11（2026-12-14）
+- 最新: v12（2026-12-14）
 
 | 版 | 日付 | 内容 |
 | --- | --- | --- |
@@ -19,10 +19,13 @@ WinFD は CP932（Shift-JIS）専用の ANSI プログラムです。絵文字�
 | v9 | 2026-12-14 | ビュワーの検索で固まる不具合の対策（元の WinFD のメモリの不具合） |
 | v10 | 2026-12-14 | 濁点などの結合文字（macOS 由来の NFD の名前）の後ろに空白が見える問題を修正 |
 | v11 | 2026-12-14 | 簡体字・絵文字など、CP932 に無い文字の後ろに空白が見える問題を修正（本来の幅で詰めて描く） |
+| v12 | 2026-12-14 | パスに CP932 に無い文字があると、メディア再生（Enter）ができない問題を修正 |
 
 - WinFD 上での確認: 一覧表示・ファイル操作・7z・終了処理（v4、2026-12-11）。コピーと貼り付け・ファイル名の文字のコピー・ドラッグ・ショートカット（v7、2026-12-13）。プロパティ（1 つ・絵文字の名前・マークした複数のファイル。v8、2026-12-13）。
 - WinFD 上での確認（v9、2026-12-14）: ビュワーの検索（広いビュワーで、1 回目の検索で固まらない）。
 - WinFD 上での確認（v10、2026-12-14）: NFD の濁点を含む名前が、空白なしで表示され、サイズ・日付の列もずれない。
+- WinFD 上での確認（v12、2026-12-14）: パスに「—」を含む mp3（ネットワークドライブ）が Enter で再生される。
+- 自動テスト（v12）: v8 と同じ項目と、新しい test_mci.exe 4/4 がすべて通った。
 - WinFD 上での確認（v11、2026-12-14）: 簡体字を含む名前が詰めて表示され、サイズ・日付の列もずれない。
 - 自動テスト（v11）: v8 と同じ項目がすべて通った。render_cmp に簡体字と絵文字の例を追加した。
 - 自動テスト（v10）: v8 と同じ項目がすべて通った。render_cmp に結合文字の例（濁点・é・埋めの空白がない行）を追加した。
@@ -47,7 +50,7 @@ WinFD は CP932（Shift-JIS）専用の ANSI プログラムです。絵文字�
    - **user32 / gdi32**: `ExtTextOutA`, `TextOutA`, `DrawTextA`, `SetClipboardData`
    - **ole32**: `CoCreateInstance`
    - **version**: `GetFileVersionInfo(Size)(Ex)A`
-   - `GetProcAddress` も横取りするので、p5 パッチが動的に取得する `MultiByteToWideChar` なども変換される。WinFD.exe が書庫 DLL や `WfdTool.dll` から取得する一部の関数は、代わりの関数に差し替える（v5、v8）。
+   - `GetProcAddress` も横取りするので、p5 パッチが動的に取得する `MultiByteToWideChar` なども変換される。WinFD.exe が書庫 DLL や `WfdTool.dll` から取得する一部の関数は、代わりの関数に差し替える（v5、v8。`WINMM.DLL` の `mciSendCommandA` は v12）。
 
 ## 文字の変換方式
 | 元の文字 | A 側での表現 |
@@ -139,6 +142,15 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
   - 検索では、1 行を 384 バイトの作業場所（スタック）にも写す。ビュワーの幅が 380 文字ほどを超えると、そこもはみ出すはず（未確認）。
   - 同じ文書で続けて検索すると落ちる不具合が、別に残っている（下の「既知の問題」を参照）。
 
+## メディア再生（v12、2026-12-14）
+WinFD は、mp3・wav・mid などのファイルで Enter キーを押すと、Windows の MCI で再生する。開けなかったときは、代わりにビュワーで中身を表示する。
+
+- 症状: パスに CP932 に無い文字（「—」U+2014 など）があると、再生されずにビュワーで表示された。ネットワークドライブかどうかは関係ない（ネットワークドライブでも、普通の名前なら再生できる）。
+- 原因: WinFD.exe は `WINMM.DLL` の `mciSendCommandA` を `GetProcAddress` で取得し、`MCI_OPEN`（`MCI_OPEN_TYPE | MCI_OPEN_ELEMENT`）でファイルを開く（p5 の 0x44EE77、0x44F53A）。この関数は横取りしていなかったので、印のままのパスが MCI に渡り、ファイルが見つからなかった。
+- 対策: WinFD.exe が `mciSendCommandA` を取得すると、`src\mci.c` の代わりの関数を返す。要素名（または別名）に印がある `MCI_OPEN` だけを、本来の文字に戻して `mciSendCommandW` で開く。ほかの命令は、そのまま本物に渡す。
+- `test\test_mci.c` で、「—」・絵文字・é・簡体字を含むパスの wav が開けて長さを取れることを確認した（v11 では開けない）。WinFD 上でも、ネットワークドライブの「—」を含むフォルダの mp3 が再生されることを確認した。
+- `wfdu.log` があれば `mci: MCI_OPEN via W -> 0 (dev 1)` などと記録する。
+
 ## 既知の問題（元の WinFD の不具合）
 - **同じ文書で続けて検索すると落ちる**: 公開用リポジトリの `README.md`（約 12KB、2026-12-14 時点）をビュワーで広く開き、「wfdtool」を続けて検索すると、10 回目で WinFD が落ちる（毎回同じ）。
   - `version.dll` なしで、exe の確保の大きさだけを直した WinFD でも、同じように落ちた。v9 が原因ではない。
@@ -181,6 +193,7 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
 | `src\clipbd.c` | クリップボードの `SetClipboardData` の処理（v7） |
 | `src\propsheet.c` | `OpenPropSheet` の代わりの関数（v8） |
 | `src\heapfix.c` | WinFD 本体が小さく確保するメモリを大きくする（v9） |
+| `src\mci.c` | メディア再生の `mciSendCommandA` の代わりの関数（v12） |
 | `test\test.c` | ファイル操作の試験 |
 | `test\test_arc.c` | 書庫 DLL（UNGCA32 = 7-zip32）の試験 |
 | `test\test_free.c` | 終了時の無限ループの再現と対策の試験 |
@@ -188,11 +201,12 @@ WinFD の右クリックメニューの「（ファイル名） のプロパテ�
 | `test\test_clip.c` | クリップボードの試験（クリップボードを使い、最後に空にする） |
 | `test\test_wfdtool.c` | `WfdTool.dll` のショートカット作成の試験 |
 | `test\test_prop.c` | プロパティの試験（プロパティの画面を開いて、すぐ閉じる） |
+| `test\test_mci.c` | メディア再生の試験（無音の wav を作って MCI で開き、すぐ閉じる） |
 | `build.ps1` | ビルド（Python の `ziglang` パッケージが必要） |
 | `run_tests.ps1` | すべての試験を、別の作業フォルダで実行する |
 | `build\` | ビルド結果 |
 
-`src\` の `zipredir.c`・`shlink.c`・`clipbd.c`・`propsheet.c` は、`wfdu.c` が `#include` する。
+`src\` の `zipredir.c`・`shlink.c`・`clipbd.c`・`propsheet.c`・`heapfix.c`・`mci.c` は、`wfdu.c` が `#include` する。
 
 ## ビルド
 ```powershell

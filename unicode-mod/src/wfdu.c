@@ -800,6 +800,7 @@ static int caller_is_main(void *ra) { return (ULONG_PTR)ra >= g_mainLo && (ULONG
 
 #include "zipredir.c"
 #include "propsheet.c"
+#include "mci.c"
 
 static FARPROC WINAPI H_GetProcAddress(HMODULE h, LPCSTR name)
 {
@@ -807,6 +808,7 @@ static FARPROC WINAPI H_GetProcAddress(HMODULE h, LPCSTR name)
     if (r && HIWORD((ULONG_PTR)name) && caller_is_main(__builtin_return_address(0))) {
         r = zip_redirect(h, name, r);
         r = prop_redirect(h, name, r);
+        r = mci_redirect(h, name, r);
     }
     if (r && HIWORD((ULONG_PTR)name)) {
         for (unsigned i = 0; i < NHOOKS; i++) {

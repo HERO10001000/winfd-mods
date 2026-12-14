@@ -19,6 +19,7 @@ Zig @('-O1', '-o', "$OutDir\render_cmp.exe", "$tst\render_cmp.c", '-lversion', '
 Zig @('-O1', '-o', "$OutDir\test_wfdtool.exe", "$tst\test_wfdtool.c", '-lversion', '-lole32', '-lshell32', '-luuid')
 Zig @('-O1', '-o', "$OutDir\test_clip.exe", "$tst\test_clip.c", '-lversion', '-lshell32', '-luser32')
 Zig @('-O1', '-o', "$OutDir\test_prop.exe", "$tst\test_prop.c", '-lversion', '-lole32', '-luser32')
+Zig @('-O1', '-o', "$OutDir\test_mci.exe", "$tst\test_mci.c", '-lversion', '-lwinmm')
 Get-ChildItem $OutDir -Filter *.pdb | Remove-Item
 Get-ChildItem $OutDir -Filter *.lib | Remove-Item
 Get-ChildItem $OutDir | ForEach-Object { '{0,-14} {1,8}  {2}' -f $_.Name, $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() }

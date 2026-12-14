@@ -31,6 +31,7 @@ try {
     T 'test_free.exe' @()
     T 'render_cmp.exe' @()
     T 'test_clip.exe' @("$w\t3")
+    T 'test_mci.exe' @()
     if (Test-Path "$w\WfdTool.dll") {
         T 'test_wfdtool.exe' @("$w\t4")
         T 'test_prop.exe' @("$w\t5")
