@@ -603,6 +603,13 @@ static int has_escape(const char *s, int c)
     return 0;
 }
 
+static int is_combining(WCHAR ch)
+{
+    WORD t = 0;
+    if (ch >= 0xD800 && ch <= 0xDFFF) return 0;
+    return GetStringTypeW(CT_CTYPE3, &ch, 1, &t) && (t & C3_NONSPACING);
+}
+
 static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc, LPCSTR s, UINT c, const INT *dx)
 {
     if (!s || !c || c > 8192 || (opt & ETO_GLYPH_INDEX) || !has_escape(s, (int)c))
@@ -611,7 +618,23 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
     WCHAR *w = (WCHAR *)xalloc((c + 1) * sizeof(WCHAR));
     INT *wd = (INT *)xalloc((c + 1) * sizeof(INT));
     int nw = 0;
+    /* Combining marks (e.g. the U+3099 dakuten of NFD names from macOS) take a
+       4-byte escape, i.e. two full-width cells, but draw on the previous char,
+       which left a visible gap. They get zero advance (composed with the base
+       when NFC has a precomposed form), and the freed width ("slack") is given
+       to the next run of two or more spaces, i.e. WinFD's column padding, so the
+       columns after it stay where WinFD put them. Without such a run the slack
+       goes back right after the mark (the old look). */
+    int slack = 0, slackAt = -1;
     for (int i = 0; i < (int)c;) {
+        if (slack && u[i] == ' ' && i + 1 < (int)c && u[i + 1] == ' ') {
+            int adv = dx ? dx[i] : 0;
+            if (!dx) { SIZE sz; if (GetTextExtentPoint32A(dc, " ", 1, &sz)) adv = sz.cx; }
+            w[nw] = L' '; wd[nw++] = adv + slack;
+            slack = 0; slackAt = -1;
+            i++;
+            continue;
+        }
         unsigned cp;
         int isEsc = esc_at(u, i, (int)c, &cp);
         int alen = isEsc ? 4 : ((is_lead(u[i]) && i + 1 < (int)c) ? 2 : 1);
@@ -627,6 +650,14 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
                 cp -= 0x10000;
                 w[nw] = (WCHAR)(0xD800 + (cp >> 10)); wd[nw++] = adv;
                 w[nw] = (WCHAR)(0xDC00 + (cp & 0x3FF)); wd[nw++] = 0;
+            } else if (nw > 0 && is_combining((WCHAR)cp)) {
+                WCHAR pair[2] = { w[nw - 1], (WCHAR)cp }, nfc[4];
+                int k = (w[nw - 1] < 0xD800 || w[nw - 1] > 0xDFFF)
+                        ? NormalizeString(NormalizationC, pair, 2, nfc, 4) : 0;
+                if (k == 1) w[nw - 1] = nfc[0];
+                else { w[nw] = (WCHAR)cp; wd[nw++] = 0; }
+                if (slackAt < 0) slackAt = nw - 1;
+                slack += adv;
             } else { w[nw] = (WCHAR)cp; wd[nw++] = adv; }
         } else {
             WCHAR t[2];
@@ -637,6 +668,7 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
         }
         i += alen;
     }
+    if (slack && slackAt >= 0) wd[slackAt] += slack;
     BOOL r = ExtTextOutW(dc, x, y, opt, rc, w, (UINT)nw, wd);
     xfree(w); xfree(wd);
     return r;

@@ -28,7 +28,7 @@ static int build(char *o, const char *pre, unsigned cp1, const char *mid, unsign
 int main(int argc, char **argv)
 {
     { DWORD d; GetFileVersionInfoSizeA("kernel32.dll", &d); }
-    int W = 760, H = 300;
+    int W = 760, H = 380;
     HDC dc = CreateCompatibleDC(NULL);
     BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), W, -H, 1, 24, BI_RGB } };
     void *bits;
@@ -75,7 +75,21 @@ int main(int argc, char **argv)
     DrawTextA(dc, s, n, &r4, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS); y += 24;
 
     /* 7 plain text (no escape) must be identical in both runs */
-    TextOutA(dc, 4, y, "Plain    \x95\x81\x92\xCA\x82\xCC\x96\xBC\x91\x4F.txt 12,345 |", 37); y += 24;
+    TextOutA(dc, 4, y, "Plain    \x95\x81\x92\xCA\x82\xCC\x96\xBC\x91\x4F.txt 12,345 |", 32); y += 24;
+
+    /* 8 NFD dakuten (U+3099) with column padding, dx: the gap moves into the padding */
+    n = build(s, "NFD      \x82\xC4", 0x3099, "\x82\xB7\x82\xA9", 0x3099, ".txt                444 |");
+    for (int i = 0; i < n; i++) dx[i] = 8;
+    ExtTextOutA(dc, 4, y, ETO_OPAQUE, NULL, s, (UINT)n, dx); y += 24;
+
+    /* 9 NFD Latin acute (U+0301), no dx, padding */
+    n = build(s, "NFDlatin cafe", 0x301, "", 0, ".txt              444 |");
+    ExtTextOutA(dc, 4, y, 0, NULL, s, (UINT)n, NULL); y += 24;
+
+    /* 10 NFD dakuten with no padding run: gap stays right after the char */
+    n = build(s, "NoPad    \x82\xC4", 0x3099, "x.txt 444 |", 0, "");
+    for (int i = 0; i < n; i++) dx[i] = 8;
+    ExtTextOutA(dc, 4, y, 0, NULL, s, (UINT)n, dx); y += 24;
 
     /* grid: 8px cells */
     for (int c = 0; c <= 90; c++) { MoveToEx(dc, 4 + c * 8, y, NULL); LineTo(dc, 4 + c * 8, y + (c % 10 ? 4 : 8)); }
