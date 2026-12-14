@@ -60,9 +60,10 @@ WinFD 本体と、改造した `WinFD.exe` は含めていません。`WinFD.exe
 ## ビルド済みの version.dll
 Unicode ファイル名対応と UTF-8 zip 対応の `version.dll`（32bit）は、GitHub の Releases から入手できます。自分でビルドする必要はありません。
 
-- 配布ファイル: `wfdu-v8.zip`（`version.dll`、`LICENSE`、`README.txt`）
-- `version.dll` の SHA-256: `516f646efe7c8158b3d8af23112afaf84e20cbdd28e913273080d61333989942`
-- v8 には、ビュワーの検索で固まる不具合の対策（v9）は入っていません。v9 は、まだ Releases に置いていません。今の `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると v9 ができます（SHA-256 `7b91db4202dd2300b470d4ca50df50fac2ca99d664565e3ed84bbb6e31cb9e1a`）。
+- 配布ファイル: `wfdu-v10.zip`（`version.dll`、`LICENSE`、`README.txt`）
+- `version.dll`（v10）の SHA-256: `46124ad80111ed352a3cdb7d152225db65e1f220ea14ccefbc5a5198d2cc0ea4`
+- 今の `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると、同じ SHA-256 のファイルができます。
+- v10 には、ビュワーの検索で固まる不具合の対策（v9）と、濁点などの結合文字を含む名前の表示の修正（v10）が入っています。
 - 電子署名はしていません。入手したら、SHA-256 を確かめてから使ってください。
 - 上の「無保証」のとおり、動作は保証しません。
 
