@@ -86,6 +86,11 @@ int main(int argc, char **argv)
     n = build(s, "NFDlatin cafe", 0x301, "", 0, ".txt              444 |");
     ExtTextOutA(dc, 4, y, 0, NULL, s, (UINT)n, NULL); y += 24;
 
+    /* 11 simplified Chinese (U+7B80) and emoji with padding: natural width, gap moves into the padding */
+    n = build(s, "Hanzi    ", 0x7B80, "\x91\xCC", 0x1F600, ".txt          444 |");
+    for (int i = 0; i < n; i++) dx[i] = 8;
+    ExtTextOutA(dc, 4, y, ETO_OPAQUE, NULL, s, (UINT)n, dx); y += 24;
+
     /* 10 NFD dakuten with no padding run: gap stays right after the char */
     n = build(s, "NoPad    \x82\xC4", 0x3099, "x.txt 444 |", 0, "");
     for (int i = 0; i < n; i++) dx[i] = 8;

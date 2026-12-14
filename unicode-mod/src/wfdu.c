@@ -625,13 +625,14 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
        to the next run of two or more spaces, i.e. WinFD's column padding, so the
        columns after it stay where WinFD put them. Without such a run the slack
        goes back right after the mark (the old look). */
-    int slack = 0, slackAt = -1;
+    int slack = 0, no = 0;
+    int *oIdx = (int *)xalloc((c + 1) * sizeof(int)), *oAmt = (int *)xalloc((c + 1) * sizeof(int));
     for (int i = 0; i < (int)c;) {
         if (slack && u[i] == ' ' && i + 1 < (int)c && u[i + 1] == ' ') {
             int adv = dx ? dx[i] : 0;
             if (!dx) { SIZE sz; if (GetTextExtentPoint32A(dc, " ", 1, &sz)) adv = sz.cx; }
             w[nw] = L' '; wd[nw++] = adv + slack;
-            slack = 0; slackAt = -1;
+            slack = 0; no = 0;
             i++;
             continue;
         }
@@ -646,6 +647,28 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
             if (GetTextExtentPoint32A(dc, s + i, alen, &sz)) adv = sz.cx;
         }
         if (isEsc) {
+            /* An escape is 4 bytes, so WinFD gives it four half-width cells, but
+               most characters need one (é) or two (艺, emoji). Draw it in the
+               cells it really needs (measured, rounded up so the glyph never
+               overlaps the next char) and pass the rest on as slack, like a
+               combining mark. */
+            int full = adv;
+            if (!(nw > 0 && cp < 0x10000 && is_combining((WCHAR)cp)) && adv >= 4) {
+                WCHAR m[2]; int mn = 1;
+                if (cp >= 0x10000) { m[0] = (WCHAR)(0xD800 + ((cp - 0x10000) >> 10)); m[1] = (WCHAR)(0xDC00 + ((cp - 0x10000) & 0x3FF)); mn = 2; }
+                else m[0] = (WCHAR)cp;
+                SIZE sz;
+                int cell = adv / 4;
+                if (GetTextExtentPoint32W(dc, m, mn, &sz) && sz.cx > 0) {
+                    int cells = (sz.cx + cell - 2) / cell;
+                    if (cells < 1) cells = 1;
+                    if (cells < 4) {
+                        adv = cells * cell;
+                        oIdx[no] = nw; oAmt[no++] = full - adv;
+                        slack += full - adv;
+                    }
+                }
+            }
             if (cp >= 0x10000) {
                 cp -= 0x10000;
                 w[nw] = (WCHAR)(0xD800 + (cp >> 10)); wd[nw++] = adv;
@@ -656,7 +679,7 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
                         ? NormalizeString(NormalizationC, pair, 2, nfc, 4) : 0;
                 if (k == 1) w[nw - 1] = nfc[0];
                 else { w[nw] = (WCHAR)cp; wd[nw++] = 0; }
-                if (slackAt < 0) slackAt = nw - 1;
+                oIdx[no] = nw - 1; oAmt[no++] = adv;
                 slack += adv;
             } else { w[nw] = (WCHAR)cp; wd[nw++] = adv; }
         } else {
@@ -668,9 +691,9 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
         }
         i += alen;
     }
-    if (slack && slackAt >= 0) wd[slackAt] += slack;
+    for (int k = 0; k < no; k++) wd[oIdx[k]] += oAmt[k];   /* no padding run: give it back where it came from */
     BOOL r = ExtTextOutW(dc, x, y, opt, rc, w, (UINT)nw, wd);
-    xfree(w); xfree(wd);
+    xfree(w); xfree(wd); xfree(oIdx); xfree(oAmt);
     return r;
 }
 
