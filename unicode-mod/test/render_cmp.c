@@ -91,10 +91,18 @@ int main(int argc, char **argv)
     for (int i = 0; i < n; i++) dx[i] = 8;
     ExtTextOutA(dc, 4, y, ETO_OPAQUE, NULL, s, (UINT)n, dx); y += 24;
 
-    /* 10 NFD dakuten with no padding run: gap stays right after the char */
+    /* 10 NFD dakuten with no padding run: the gap moves to the end of the string (v15) */
     n = build(s, "NoPad    \x82\xC4", 0x3099, "x.txt 444 |", 0, "");
     for (int i = 0; i < n; i++) dx[i] = 8;
     ExtTextOutA(dc, 4, y, 0, NULL, s, (UINT)n, dx); y += 24;
+
+    /* 12 a name drawn alone (like WinFD's archive dialog), e-acute and emoji:
+       packed, the blank goes to the end; the '|' drawn after it stays in its column */
+    n = build(s, "Alone    caf", 0xE9, ".txt ", 0x1F381, "x.txt");
+    for (int i = 0; i < n; i++) dx[i] = 8;
+    RECT r5 = { 4, y, 4 + 8 * n, y + 20 };
+    ExtTextOutA(dc, 4, y, ETO_OPAQUE | ETO_CLIPPED, &r5, s, (UINT)n, dx);
+    TextOutA(dc, 4 + 8 * n, y, "|", 1); y += 24;
 
     /* grid: 8px cells */
     for (int c = 0; c <= 90; c++) { MoveToEx(dc, 4 + c * 8, y, NULL); LineTo(dc, 4 + c * 8, y + (c % 10 ? 4 : 8)); }

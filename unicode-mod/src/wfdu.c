@@ -967,7 +967,8 @@ static int is_combining(WCHAR ch)
 {
     WORD t = 0;
     if (ch >= 0xD800 && ch <= 0xDFFF) return 0;
-    return GetStringTypeW(CT_CTYPE3, &ch, 1, &t) && (t & C3_NONSPACING);
+    /* precomposed letters (é, ü, ñ ...) are also flagged C3_NONSPACING, but with C3_ALPHA */
+    return GetStringTypeW(CT_CTYPE3, &ch, 1, &t) && (t & C3_NONSPACING) && !(t & C3_ALPHA);
 }
 
 static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc, LPCSTR s, UINT c, const INT *dx)
@@ -984,9 +985,8 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
        when NFC has a precomposed form), and the freed width ("slack") is given
        to the next run of two or more spaces, i.e. WinFD's column padding, so the
        columns after it stay where WinFD put them. Without such a run the slack
-       goes back right after the mark (the old look). */
+       goes to the end of the string (see below). */
     int slack = 0, no = 0;
-    int *oIdx = (int *)xalloc((c + 1) * sizeof(int)), *oAmt = (int *)xalloc((c + 1) * sizeof(int));
     for (int i = 0; i < (int)c;) {
         if (slack && u[i] == ' ' && i + 1 < (int)c && u[i + 1] == ' ') {
             int adv = dx ? dx[i] : 0;
@@ -1025,7 +1025,7 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
                     if (cells < 1) cells = 1;
                     if (cells < 4) {
                         adv = cells * cell;
-                        oIdx[no] = nw; oAmt[no++] = full - adv;
+                        no++;
                         slack += full - adv;
                     }
                 }
@@ -1040,7 +1040,7 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
                         ? NormalizeString(NormalizationC, pair, 2, nfc, 4) : 0;
                 if (k == 1) w[nw - 1] = nfc[0];
                 else { w[nw] = (WCHAR)cp; wd[nw++] = 0; }
-                oIdx[no] = nw - 1; oAmt[no++] = adv;
+                no++;
                 slack += adv;
             } else { w[nw] = (WCHAR)cp; wd[nw++] = adv; }
         } else {
@@ -1052,9 +1052,11 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
         }
         i += alen;
     }
-    for (int k = 0; k < no; k++) wd[oIdx[k]] += oAmt[k];   /* no padding run: give it back where it came from */
-    BOOL r = ExtTextOutW(dc, x, y, opt, rc, w, (UINT)nw, wd);
-    xfree(w); xfree(wd); xfree(oIdx); xfree(oAmt);
+    /* No padding run after them (e.g. a name drawn alone in the archive
+       dialog): the slack goes to the end of the string, so the chars stay
+       packed and the total width (and whatever WinFD draws next) is unchanged. */
+    if (no && nw > 0) wd[nw - 1] += slack;    BOOL r = ExtTextOutW(dc, x, y, opt, rc, w, (UINT)nw, wd);
+    xfree(w); xfree(wd);
     return r;
 }
 

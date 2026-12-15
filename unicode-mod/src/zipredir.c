@@ -21,8 +21,9 @@
  *                                                  the text, so it is built in the
  *                                                  calling DLL's format (zip_list)
  *     -x|-u [-j] [-o] [-P pass] "arc" "dest\" "name" ... | @listfile
- *   -x extract, -u extract only if newer / missing, -j junk paths,
- *   -o overwrite without asking.
+ *   -x extract, -u extract only if newer / missing, -o overwrite without asking,
+ *   -j: UNZIP32 junks the paths; LMZIP32 is the other way round (with -j the
+ *   folders are kept, without it everything goes flat into "dest\").
  */
 
 typedef struct {
@@ -435,9 +436,12 @@ static int WINAPI Z_Unzip(HWND hwnd, LPCSTR cmd, LPSTR out, DWORD outSize)
     }
     if (!names.n) sv_add(&names, "*", 1);
     for (int i = 0; i < names.n; i++) norm_name(names.v[i]);
+    /* -j is reversed between the two DLLs: UNZIP32 (Info-ZIP) junks the paths
+       with it, LMZIP32 keeps the folders with it and junks them without it */
+    int flat = z_isUnzip32 ? junk : !junk;
     STRV *use = &names;
     if (update) {
-        filter_update(&e, arc, dst, junk, &names, &sel);
+        filter_update(&e, arc, dst, flat, &names, &sel);
         use = &sel;
         logf("zip -u: %d of the requested entries are new or newer", sel.n);
         if (!sel.n) { ret = 0; xfree(dst); goto done; }
@@ -460,7 +464,7 @@ static int WINAPI Z_Unzip(HWND hwnd, LPCSTR cmd, LPSTR out, DWORD outSize)
     {
         int cl = arcLen + lstrlenA(dst) + lstrlenA(tmpA) + (pass ? lstrlenA(pass) : 0) + 64;
         char *c = (char *)xalloc(cl);
-        wsprintfA(c, "%s %s%s%s \"%s\" \"%s\" @\"%s\"", junk ? "e" : "x", over || update ? "-aoa" : "-aos",
+        wsprintfA(c, "%s %s%s%s \"%s\" \"%s\" @\"%s\"", flat ? "e" : "x", over || update ? "-aoa" : "-aos",
                   pass ? " -p" : "", pass ? pass : "", arc, dst, tmpA);
         loghex("zip -> 7-zip32:", c);
         ret = e.cmd(hwnd, c, out, outSize);
@@ -475,6 +479,13 @@ done:
     return ret;
 }
 
+/* one entry point per DLL, so each call knows whose syntax and output format to use */
+static Z_CMD z_origLm, z_origUz;
+static int WINAPI Z_UnzipLm(HWND hwnd, LPCSTR cmd, LPSTR out, DWORD outSize)
+{ z_isUnzip32 = 0; z_origCmd = z_origLm; return Z_Unzip(hwnd, cmd, out, outSize); }
+static int WINAPI Z_UnzipUz(HWND hwnd, LPCSTR cmd, LPSTR out, DWORD outSize)
+{ z_isUnzip32 = 1; z_origCmd = z_origUz; return Z_Unzip(hwnd, cmd, out, outSize); }
+
 /* called from H_GetProcAddress for lookups made by WinFD.exe */
 static FARPROC zip_redirect(HMODULE h, LPCSTR name, FARPROC r)
 {
@@ -486,7 +497,10 @@ static FARPROC zip_redirect(HMODULE h, LPCSTR name, FARPROC r)
     if (n > 11 && p[n - 12] != L'\\') return r;
     if (!zip_enabled()) return r;
     const char *s = name + 5;
-    if (!*s) { z_origCmd = (Z_CMD)r; z_isUnzip32 = !lstrcmpiW(p + n - 11, L"UNZIP32.DLL"); return (FARPROC)Z_Unzip; }
+    if (!*s) {
+        if (!lstrcmpiW(p + n - 11, L"UNZIP32.DLL")) { z_origUz = (Z_CMD)r; return (FARPROC)Z_UnzipUz; }
+        z_origLm = (Z_CMD)r; return (FARPROC)Z_UnzipLm;
+    }
     if (!lstrcmpiA(s, "CheckArchive")) return (FARPROC)Z_CheckArchive;
     if (!lstrcmpiA(s, "OpenArchive")) return (FARPROC)Z_OpenArchive;
     if (!lstrcmpiA(s, "FindFirst")) return (FARPROC)Z_FindFirst;

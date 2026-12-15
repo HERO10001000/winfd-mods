@@ -64,6 +64,7 @@ def var_zip():
 os.makedirs(OUT, exist_ok=True)
 files = {
     'var.zip': var_zip(),
+    'tree.zip': raw_zip([(b'sub/a.txt', b'a'), (b'sub/deep/c.txt', b'c'), (b'b.txt', b'b')]),
     'flag.zip': utf8_zip(),
     'noflag.zip': patch(utf8_zip(), True, None),
     'mac.zip': patch(utf8_zip(), True, 3),

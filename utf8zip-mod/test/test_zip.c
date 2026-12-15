@@ -104,7 +104,8 @@ int main(int argc, char **argv)
     CHECKT(cmd(NULL, line, msg, sizeof msg) == 0, "view extract ret");
     CHECKT(exists_w(L"v", L"\xD83C\xDF81\x30D7\x30EC\x30BC\x30F3\x30C8.txt", "\xE5\x86\x85\xE5\xAE\xB9"), "view: emoji file extracted with content");
 
-    /* 4. U key with a list file, junk paths: -u -j -o arc dest\ @list */
+    /* 4. U key with a list file: -u -j -o arc dest\ @list
+       (LMZIP32's -j keeps the folders; it is the other way round in UNZIP32) */
     mkd("u");
     char lst[MAX_PATH]; wsprintfA(lst, "%s\\$UNPACK.LST", work);
     HANDLE f = CreateFileA(lst, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -114,7 +115,8 @@ int main(int argc, char **argv)
     CHECKT(cmd(NULL, line, msg, sizeof msg) == 0, "U extract ret");
     CHECKT(exists_w(L"u", L"\x65E5\x672C\x8A9E\x30C6\x30B9\x30C8.txt", NULL), "U: 日本語テスト.txt");
     CHECKT(exists_w(L"u", L"caf\x00E9.txt", NULL), "U: café.txt");
-    CHECKT(exists_w(L"u", L"\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "U -j: 中身ファイル.txt flat");
+    CHECKT(exists_w(L"u", L"\x30D5\x30A9\x30EB\x30C0\\\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "U -j: フォルダ\\中身ファイル.txt (folder kept)");
+    CHECKT(!exists_w(L"u", L"\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "U -j: not flattened");
     CHECKT(exists_w(L"u", L"ascii.txt", NULL), "U: ascii.txt");
 
     /* 5. -u again: nothing is newer -> success, file untouched */
@@ -124,17 +126,24 @@ int main(int argc, char **argv)
     CHECKT(cmd(NULL, line, msg, sizeof msg) == 0, "U again ret");
     CHECKT(exists_w(L"u", L"ascii.txt", "local"), "U again: newer local file kept");
 
-    /* 6. -x with folders kept, whole archive via "*.*" */
+    /* 6. -x -j (LMZIP32: folders kept), whole archive via "*.*" */
     mkd("x");
-    wsprintfA(line, "-x -o \"%s\" \"%s\\x\\\" \"*.*\"", arc, work);
+    wsprintfA(line, "-x -j -o \"%s\" \"%s\\x\\\" \"*.*\"", arc, work);
     CHECKT(cmd(NULL, line, msg, sizeof msg) == 0, "x all ret");
     CHECKT(exists_w(L"x", L"\x30D5\x30A9\x30EB\x30C0\\\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "x: フォルダ\\中身ファイル.txt");
     CHECKT(exists_w(L"x", L"\xD83C\xDF81\x30D7\x30EC\x30BC\x30F3\x30C8.txt", NULL), "x: emoji file");
 
+    /* 6b. -x without -j (LMZIP32: everything flat) */
+    mkd("xf");
+    wsprintfA(line, "-x -o \"%s\" \"%s\\xf\\\" \"*.*\"", arc, work);
+    CHECKT(cmd(NULL, line, msg, sizeof msg) == 0, "x flat ret");
+    CHECKT(exists_w(L"xf", L"\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "x without -j: 中身ファイル.txt flat");
+    CHECKT(!exists_w(L"xf", L"\x30D5\x30A9\x30EB\x30C0\\\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "x without -j: no folder");
+
     /* 7. folder pattern like WinFD's "dir\*.*" */
     mkd("d");
     char dir[520]; lstrcpyA(dir, names[3]); *strrchr(dir, (strchr(dir, '/') ? '/' : '\\')) = 0;
-    wsprintfA(line, "-x -o \"%s\" \"%s\\d\\\" \"%s\\*.*\"", arc, work, dir);
+    wsprintfA(line, "-x -j -o \"%s\" \"%s\\d\\\" \"%s\\*.*\"", arc, work, dir);
     CHECKT(cmd(NULL, line, msg, sizeof msg) == 0, "dir ret");
     CHECKT(exists_w(L"d", L"\x30D5\x30A9\x30EB\x30C0\\\x4E2D\x8EAB\x30D5\x30A1\x30A4\x30EB.txt", NULL), "dir: content extracted");
     CHECKT(!exists_w(L"d", L"ascii.txt", NULL), "dir: other files not extracted");
@@ -190,6 +199,41 @@ int main(int argc, char **argv)
             wsprintfA(arc, "%s\\var.zip", work);
             wsprintfA(line, "-v \"%s\"", arc);
             CHECKT(cr(NULL, line, sm, sizeof sm) == 0 && lstrlenA(sm) < (int)sizeof sm && sm[lstrlenA(sm) - 1] == '\n', "%s -v small buffer", dlls[d][0]);
+        }
+    }
+
+    /* 11. folder layout after extraction must match the original DLL's
+       (-j keeps folders in LMZIP32 and junks them in UNZIP32) */
+    {
+        static const char *dlls[][3] = { { "LMZIP32.DLL", "LMZIP32o.DLL", "Unzip" }, { "UNZIP32.DLL", "UNZIP32o.DLL", "UnZip" } };
+        static const char *opts[] = { "-x -j -o", "-x -o", "-u -j -o", "-u -o" };
+        char tl[MAX_PATH]; wsprintfA(tl, "%s\\tree.lst", work);
+        HANDLE lf = CreateFileA(tl, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        DWORD wr; const char *lt = "\"sub/a.txt\"\r\n\"sub/deep/c.txt\"\r\n\"b.txt\"\r\n";
+        WriteFile(lf, lt, lstrlenA(lt), &wr, NULL); CloseHandle(lf);
+        wsprintfA(arc, "%s\\tree.zip", work);
+        mkd("t");
+        for (int d = 0; d < 2; d++) {
+            HMODULE mr = LoadLibraryA(dlls[d][0]), mo = LoadLibraryA(dlls[d][1]);
+            if (!mr || !mo) continue;
+            CMD cf[2] = { (CMD)GetProcAddress(mr, dlls[d][2]), (CMD)GetProcAddress(mo, dlls[d][2]) };
+            for (int k = 0; k < 4; k++) {
+                char got[2][512];
+                for (int v = 0; v < 2; v++) {
+                    char sub[64]; wsprintfA(sub, "t\\%d%d%d", d, k, v); mkd(sub);
+                    if (k < 2) wsprintfA(line, "%s \"%s\" \"%s\\%s\\\" \"sub/a.txt\" \"sub/deep/c.txt\" \"b.txt\"", opts[k], arc, work, sub);
+                    else wsprintfA(line, "%s \"%s\" \"%s\\%s\\\" @%s", opts[k], arc, work, sub, tl);
+                    cf[v](NULL, line, msg, sizeof msg);
+                    /* which of the expected places got the files */
+                    static const char *where[] = { "sub\\a.txt", "sub\\deep\\c.txt", "a.txt", "c.txt", "b.txt" };
+                    got[v][0] = 0;
+                    for (int q = 0; q < 5; q++) {
+                        char pth[MAX_PATH]; wsprintfA(pth, "%s\\%s\\%s", work, sub, where[q]);
+                        if (GetFileAttributesA(pth) != INVALID_FILE_ATTRIBUTES) { lstrcatA(got[v], where[q]); lstrcatA(got[v], " "); }
+                    }
+                }
+                CHECKT(!lstrcmpA(got[0], got[1]) && got[0][0], "%s %s: layout [%s] (original DLL: [%s])", dlls[d][0], opts[k], got[0], got[1]);
+            }
         }
     }
 
