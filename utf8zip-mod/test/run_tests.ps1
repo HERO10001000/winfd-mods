@@ -20,6 +20,12 @@ Zig @('-O1', '-o', "$run\list_zip.exe", "$t\list_zip.c", '-lversion', '-lshell32
 Get-ChildItem $run -Recurse -Include *.pdb, *.lib | Remove-Item
 
 Copy-Item "$WinFD\LMZIP32.DLL", "$WinFD\UNGCA32.DLL" $run
+# unredirected copies (other file names) to compare the -v listing text with
+Copy-Item "$WinFD\LMZIP32.DLL" "$run\LMZIP32o.DLL"
+if (Test-Path "$t\UNZIP32_542.DLL") {     # UNZIP32.DLL 5.42 (not in the repository; optional)
+    Copy-Item "$t\UNZIP32_542.DLL" "$run\UNZIP32.DLL"
+    Copy-Item "$t\UNZIP32_542.DLL" "$run\UNZIP32o.DLL"
+}
 $ung = $SevenZipDll
 if (-not $ung) {
     $ung = Join-Path $t '..\original\x\7-zip32.dll'

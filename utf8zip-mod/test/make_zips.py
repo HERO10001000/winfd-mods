@@ -45,8 +45,25 @@ def raw_zip(entries, flag=0):
     return out
 
 
+def var_zip():
+    """ASCII names with a folder entry, stored / deflated entries, DOS attributes,
+    an empty file and a ratio of 100% (for comparing the -v listing text)"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr(zipfile.ZipInfo('dir1/', (2025, 1, 2, 3, 4, 6)), b'')
+        zi = zipfile.ZipInfo('dir1/big file.bin', (2025, 1, 2, 3, 4, 6)); zi.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(zi, b'\0' * 2000000)
+        zi = zipfile.ZipInfo('stored.txt', (1999, 12, 31, 23, 59, 58)); zi.external_attr = 0x21
+        z.writestr(zi, b'hello world\r\n')
+        zi = zipfile.ZipInfo('hid.txt', (2010, 6, 7, 8, 9, 10)); zi.compress_type = zipfile.ZIP_DEFLATED; zi.external_attr = 0x06
+        z.writestr(zi, b'abc' * 100)
+        z.writestr(zipfile.ZipInfo('empty.txt', (2010, 6, 7, 8, 9, 10)), b'')
+    return buf.getvalue()
+
+
 os.makedirs(OUT, exist_ok=True)
 files = {
+    'var.zip': var_zip(),
     'flag.zip': utf8_zip(),
     'noflag.zip': patch(utf8_zip(), True, None),
     'mac.zip': patch(utf8_zip(), True, 3),

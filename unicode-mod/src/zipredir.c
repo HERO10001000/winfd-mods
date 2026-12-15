@@ -17,7 +17,9 @@
  * Put a file named "wfdu_nozip" next to WinFD.exe to turn this off.
  *
  * WinFD commands seen (UNZIP32-style syntax):
- *     -v "arc"                                     list (result ignored)
+ *     -v "arc"                                     list: WinFD reads the file list from
+ *                                                  the text, so it is built in the
+ *                                                  calling DLL's format (zip_list)
  *     -x|-u [-j] [-o] [-P pass] "arc" "dest\" "name" ... | @listfile
  *   -x extract, -u extract only if newer / missing, -j junk paths,
  *   -o overwrite without asking.
@@ -300,6 +302,94 @@ static void filter_update(ENGINE *e, const char *arc, const char *dest, BOOL jun
     xfree(path);
 }
 
+/* -v: WinFD reads the file list from the text output, in the format of the
+   DLL it called (LMZIP32 or UNZIP32), so build that text from the engine's
+   FindFirst/FindNext instead of passing 7-zip's own "l" listing through. */
+static int z_isUnzip32;               /* the hooked DLL is UNZIP32.DLL (else LMZIP32.DLL) */
+
+typedef struct { char *p; DWORD n, cap; int full; } OUTBUF;
+static void ob_line(OUTBUF *o, const char *s)
+{
+    DWORD l = (DWORD)lstrlenA(s);
+    if (o->full || !o->p || o->n + l + 1 > o->cap) { o->full = 1; return; }   /* whole lines only */
+    memcpy(o->p + o->n, s, l);
+    o->n += l;
+    o->p[o->n] = 0;
+}
+
+/* infozip: 0 = LMZIP32 (rounded), 1 = UNZIP32 entry (per mille, +5, /10), 2 = UNZIP32 total (per mille /10) */
+static int ratio_pct(unsigned long long orig, unsigned long long comp, int infozip)
+{
+    if (!orig) return 0;
+    long long d = ((long long)orig - (long long)comp) * 1000 / (long long)orig;   /* per mille, truncated */
+    if (infozip == 1) return (int)((d + 5) / 10);
+    if (infozip == 2) return (int)(d / 10);
+    long long o = (long long)orig, x = (o - (long long)comp) * 100;
+    return (int)(x >= 0 ? (x + o / 2) / o : -((-x + o / 2) / o));                /* LMZIP32: rounded */
+}
+
+static void z_method(const char *m, char *o)
+{
+    if (!lstrcmpiA(m, "Store")) lstrcpyA(o, "Stored");
+    else if (!lstrcmpiA(m, "Deflate")) lstrcpyA(o, z_isUnzip32 ? "Deflate" : "DeflatN");
+    else lstrcpynA(o, m, 8);
+}
+
+static int zip_list(ENGINE *e, HWND hwnd, const char *arc, char *out, DWORD outSize)
+{
+    (void)hwnd;
+    HANDLE h = e->open(NULL, arc, 0);
+    if (!h) return -1;
+    OUTBUF o = { out, 0, outSize, 0 };
+    if (out && outSize) out[0] = 0;
+    int uz = z_isUnzip32;
+    ob_line(&o, uz ? " Length  Method   Size  Ratio   Date    Time   CRC-32     Name\n"
+                   : " Length  Method   Size  Ratio   Date      Time     CRC-32  Attr  Name\n");
+    ob_line(&o, uz ? " ------  ------   ----  -----   ----    ----   ------     ----\n"
+                   : " ------  ------   ----- -----   ----      ----    -------- ----  ----\n");
+    ARCINFO ii;
+    unsigned long tOrig = 0, tComp = 0, cnt = 0;      /* 32-bit sums, like the DLLs */
+    char *line = (char *)xalloc(sizeof ii.szFileName + 128);
+    for (int r = e->first(h, "*", &ii); r == 0; r = e->next(h, &ii)) {
+        char name[sizeof ii.szFileName], meth[16], attr[8];
+        lstrcpynA(name, ii.szFileName, sizeof name);
+        for (unsigned char *p = (unsigned char *)name; *p; p++) {         /* '\' -> '/' as the zip DLLs give */
+            if (is_lead(*p) && p[1]) { p++; continue; }
+            if (*p == '\\') *p = '/';
+        }
+        z_method(ii.szMode, meth);
+        int k = 0;
+        for (; k < 4 && ii.szAttribute[k]; k++) attr[k] = (char)lower_a((unsigned char)ii.szAttribute[k]);
+        for (; k < 4; k++) attr[k] = '-';
+        attr[4] = 0;
+        int rt = ratio_pct(ii.dwOriginalSize, ii.dwCompressedSize, uz);
+        int mo = (ii.wDate >> 5) & 15, dy = ii.wDate & 31, yy = ((ii.wDate >> 9) + 80) % 100;
+        int hh = ii.wTime >> 11, mi = (ii.wTime >> 5) & 63, ss = (ii.wTime & 31) * 2;
+        if (uz)
+            wsprintfA(line, "%7lu  %-7s%7lu %3d%%  %02d-%02d-%02d  %02d:%02d  %08lx   %s\n",
+                      ii.dwOriginalSize, meth, ii.dwCompressedSize, rt, yy, mo, dy, hh, mi, ii.dwCRC, name);
+        else
+            wsprintfA(line, "%7lu  %-7s%7lu %s%3d%%  %02d-%02d-%02d  %02d:%02d:%02d  %08lx %s  %s\n",
+                      ii.dwOriginalSize, meth, ii.dwCompressedSize, rt >= 100 ? " " : "", rt, mo, dy, yy, hh, mi, ss,
+                      ii.dwCRC, attr, name);
+        ob_line(&o, line);
+        tOrig += ii.dwOriginalSize; tComp += ii.dwCompressedSize; cnt++;
+    }
+    e->close(h);
+    int rt = ratio_pct(tOrig, tComp, uz ? 2 : 0);
+    if (uz) {
+        ob_line(&o, " ------          ------  ---                              -------\n");
+        wsprintfA(line, "%7lu%16lu %3d%%                              %-7lu\n", tOrig, tComp, rt, cnt);
+    } else {
+        ob_line(&o, " ------          ------  ---                                     -------\n");
+        wsprintfA(line, "%7lu%16lu %s%3d%%%44lu\n", tOrig, tComp, rt >= 100 ? " " : "", rt, cnt);
+    }
+    ob_line(&o, line);
+    xfree(line);
+    if (o.full) logf("zip list: output buffer too small (%lu bytes), list cut", (unsigned long)outSize);
+    return 0;
+}
+
 static int WINAPI Z_Unzip(HWND hwnd, LPCSTR cmd, LPSTR out, DWORD outSize)
 {
     loghex("zip cmd:", cmd);
@@ -332,11 +422,8 @@ static int WINAPI Z_Unzip(HWND hwnd, LPCSTR cmd, LPSTR out, DWORD outSize)
     }
     int arcLen = lstrlenA(arc);
     if (list) {
-        char *c = (char *)xalloc(arcLen + 16);
-        wsprintfA(c, "l \"%s\"", arc);
-        ret = e.cmd(hwnd, c, out, outSize);
-        xfree(c);
-        logf("zip list -> %d", ret);
+        ret = zip_list(&e, hwnd, arc, out, outSize);
+        logf("zip list -> %d (out %lu bytes)", ret, (unsigned long)outSize);
         goto done;
     }
     /* destination folder with trailing '\' */
@@ -399,7 +486,7 @@ static FARPROC zip_redirect(HMODULE h, LPCSTR name, FARPROC r)
     if (n > 11 && p[n - 12] != L'\\') return r;
     if (!zip_enabled()) return r;
     const char *s = name + 5;
-    if (!*s) { z_origCmd = (Z_CMD)r; return (FARPROC)Z_Unzip; }
+    if (!*s) { z_origCmd = (Z_CMD)r; z_isUnzip32 = !lstrcmpiW(p + n - 11, L"UNZIP32.DLL"); return (FARPROC)Z_Unzip; }
     if (!lstrcmpiA(s, "CheckArchive")) return (FARPROC)Z_CheckArchive;
     if (!lstrcmpiA(s, "OpenArchive")) return (FARPROC)Z_OpenArchive;
     if (!lstrcmpiA(s, "FindFirst")) return (FARPROC)Z_FindFirst;

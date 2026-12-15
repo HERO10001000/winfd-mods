@@ -4,6 +4,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
+#include <wchar.h>
 
 typedef struct {
     DWORD dwOriginalSize, dwCompressedSize, dwCRC;
@@ -154,6 +156,42 @@ int main(int argc, char **argv)
     wsprintfA(arc, "%s\\mac.zip", work);
     n = list(arc, names, wn);
     printf("mac.zip (host Unix): %s\n", has(wn, n, L"\xD83C\xDF81\x30D7\x30EC\x30BC\x30F3\x30C8.txt") ? "names OK" : "names garbled (needs the ungarbled 7-zip32.dll)");
+
+    /* 10. -v text: WinFD reads the file list from it, so it must look like the
+       original DLL's.  LMZIP32o.DLL / UNZIP32o.DLL are unredirected copies. */
+    {
+        static const char *dlls[][3] = { { "LMZIP32.DLL", "LMZIP32o.DLL", "Unzip" }, { "UNZIP32.DLL", "UNZIP32o.DLL", "UnZip" } };
+        static const char *zips[] = { "var.zip", "sjis.zip" };
+        static char a[65536], b[65536];
+        for (int d = 0; d < 2; d++) {
+            HMODULE mr = LoadLibraryA(dlls[d][0]), mo = LoadLibraryA(dlls[d][1]);
+            if (!mr || !mo) { printf("(%s or %s missing: -v text not compared)\n", dlls[d][0], dlls[d][1]); continue; }
+            CMD cr = (CMD)GetProcAddress(mr, dlls[d][2]), co = (CMD)GetProcAddress(mo, dlls[d][2]);
+            for (int z = 0; z < 2; z++) {
+                wsprintfA(arc, "%s\\%s", work, zips[z]);
+                wsprintfA(line, "-v \"%s\"", arc);
+                memset(a, 0, sizeof a); memset(b, 0, sizeof b);   /* LMZIP32 does not always end its text with NUL */
+                int ra = cr(NULL, line, a, sizeof a), rb = co(NULL, line, b, sizeof b);
+                CHECKT(ra == 0 && rb == 0, "%s -v %s ret %d / %d", dlls[d][0], zips[z], ra, rb);
+                CHECKT(!lstrcmpA(a, b), "%s -v %s text differs:\n--- redirected\n%s--- original\n%s", dlls[d][0], zips[z], a, b);
+            }
+            /* UTF-8 names come out in the escape encoding, one line per entry */
+            wsprintfA(arc, "%s\\flag.zip", work);
+            wsprintfA(line, "-v \"%s\"", arc);
+            a[0] = 0;
+            cr(NULL, line, a, sizeof a);
+            WCHAR wa[8192];
+            MultiByteToWideChar(CP_ACP, 0, a, -1, wa, 8192);
+            CHECKT(wcsstr(wa, L"  \xD83C\xDF81\x30D7\x30EC\x30BC\x30F3\x30C8.txt\n") != NULL, "%s -v flag.zip: emoji name line", dlls[d][0]);
+            CHECKT(wcsstr(wa, L"  caf\x00E9.txt\n") != NULL, "%s -v flag.zip: café line", dlls[d][0]);
+            CHECKT(wcsstr(wa, L"\x30D5\x30A9\x30EB\x30C0/\x4E2D\x8EAB") != NULL, "%s -v flag.zip: '/' separator", dlls[d][0]);
+            /* a buffer too small for the list gets whole lines only */
+            static char sm[200];
+            wsprintfA(arc, "%s\\var.zip", work);
+            wsprintfA(line, "-v \"%s\"", arc);
+            CHECKT(cr(NULL, line, sm, sizeof sm) == 0 && lstrlenA(sm) < (int)sizeof sm && sm[lstrlenA(sm) - 1] == '\n', "%s -v small buffer", dlls[d][0]);
+        }
+    }
 
     printf("RESULT: %d passed, %d failed\n", pass, fail);
     return fail ? 1 : 0;
