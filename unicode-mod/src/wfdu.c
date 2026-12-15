@@ -120,6 +120,83 @@ static int w2a(const WCHAR *src, int srclen, char *dst, int dstsize)
 
 static int is_lead(unsigned char b) { return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC); }
 
+/* Long-name tokens.  A name whose escaped form does not fit in MAX_PATH bytes
+   (WIN32_FIND_DATAA.cFileName) is shown to WinFD as an alias:
+       head + TOKEN + extension
+   TOKEN is an escape with a value above U+10FFFF (0x110000 + id); the table
+   keeps the omitted middle part, and a2w puts it back, so the alias works
+   everywhere a path is handed to Windows.  Tokens live only in this process. */
+#define TOK_BASE 0x110000u
+#define TOK_LIMIT (1562500u - TOK_BASE)     /* escape values go up to 1249*1250+1249 */
+typedef struct { DWORD h; int n; WCHAR *s; } TOKENT;
+static TOKENT *g_tok;
+static volatile LONG g_ntok;
+static int g_captok, *g_tokix, g_tokixsz;
+static SRWLOCK g_toklock = SRWLOCK_INIT;
+
+static DWORD tok_hash(const WCHAR *s, int n)
+{
+    DWORD h = 2166136261u;
+    for (int i = 0; i < n; i++) { h ^= s[i]; h *= 16777619u; }
+    return h;
+}
+
+static int tok_get(unsigned id, const WCHAR **s)
+{
+    int r = -1;
+    AcquireSRWLockShared(&g_toklock);
+    if (id < (unsigned)g_ntok) { *s = g_tok[id].s; r = g_tok[id].n; }
+    ReleaseSRWLockShared(&g_toklock);
+    return r;
+}
+
+static int tok_add(const WCHAR *s, int n)
+{
+    DWORD h = tok_hash(s, n);
+    int id = -1;
+    AcquireSRWLockExclusive(&g_toklock);
+    if (g_tokixsz) {
+        for (int k = (int)(h & (DWORD)(g_tokixsz - 1));; k = (k + 1) & (g_tokixsz - 1)) {
+            int e = g_tokix[k] - 1;
+            if (e < 0) break;
+            if (g_tok[e].h == h && g_tok[e].n == n && !memcmp(g_tok[e].s, s, n * sizeof(WCHAR))) { id = e; goto done; }
+        }
+    }
+    if ((unsigned)g_ntok >= TOK_LIMIT) goto done;
+    if (g_ntok == g_captok) {
+        int nc = g_captok ? g_captok * 2 : 64;
+        TOKENT *t = (TOKENT *)xalloc(nc * sizeof(TOKENT));
+        if (g_ntok) memcpy(t, g_tok, g_ntok * sizeof(TOKENT));
+        TOKENT *old = g_tok; g_tok = t; g_captok = nc;
+        xfree(old);
+    }
+    if ((g_ntok + 1) * 2 > g_tokixsz) {
+        int ns = g_tokixsz ? g_tokixsz * 2 : 128;
+        int *ix = (int *)xalloc(ns * sizeof(int));
+        memset(ix, 0, ns * sizeof(int));
+        for (int e = 0; e < g_ntok; e++) {
+            int k = (int)(g_tok[e].h & (DWORD)(ns - 1));
+            while (ix[k]) k = (k + 1) & (ns - 1);
+            ix[k] = e + 1;
+        }
+        xfree(g_tokix); g_tokix = ix; g_tokixsz = ns;
+    }
+    id = g_ntok;
+    g_tok[id].h = h; g_tok[id].n = n;
+    g_tok[id].s = (WCHAR *)xalloc((n + 1) * sizeof(WCHAR));
+    memcpy(g_tok[id].s, s, n * sizeof(WCHAR)); g_tok[id].s[n] = 0;
+    {
+        int k = (int)(h & (DWORD)(g_tokixsz - 1));
+        while (g_tokix[k]) k = (k + 1) & (g_tokixsz - 1);
+        g_tokix[k] = id + 1;
+    }
+    InterlockedIncrement(&g_ntok);
+done:
+    ReleaseSRWLockExclusive(&g_toklock);
+    return id;
+}
+
+/* returns 1 for an escaped character (*cp <= 0x10FFFF) or a known token (*cp > 0x10FFFF) */
 static int esc_at(const unsigned char *s, int i, int len, unsigned *cp)
 {
     if (i + 3 >= len) return 0;
@@ -128,7 +205,7 @@ static int esc_at(const unsigned char *s, int i, int len, unsigned *cp)
     unsigned hi = (s[i] - 0xF0) * 125 + (s[i + 1] - 0x80);
     unsigned lo = (s[i + 2] - 0xF0) * 125 + (s[i + 3] - 0x80);
     unsigned v = hi * 1250 + lo;
-    if (v > 0x10FFFF) return 0;
+    if (v > 0x10FFFF && v - TOK_BASE >= (unsigned)g_ntok) return 0;
     *cp = v;
     return 1;
 }
@@ -150,6 +227,16 @@ static int a2w_flags(const char *src, int srclen, WCHAR *dst, int dstsize, DWORD
     while (i < srclen) {
         unsigned cp;
         if (esc_at(s, i, srclen, &cp)) {
+            if (cp > 0x10FFFF) {                  /* long-name token: the omitted middle */
+                const WCHAR *t; int n = tok_get(cp - TOK_BASE, &t);
+                if (n < 0) n = 0;
+                if (dst && dstsize) {
+                    if (pos + n > dstsize) { SetLastError(ERROR_INSUFFICIENT_BUFFER); return 0; }
+                    memcpy(dst + pos, t, n * sizeof(WCHAR));
+                }
+                pos += n; i += 4;
+                continue;
+            }
             WCHAR t[2]; int n;
             if (cp >= 0x10000) { cp -= 0x10000; t[0] = (WCHAR)(0xD800 + (cp >> 10)); t[1] = (WCHAR)(0xDC00 + (cp & 0x3FF)); n = 2; }
             else { t[0] = (WCHAR)cp; n = 1; }
@@ -193,18 +280,121 @@ static WCHAR *dupw_multi(const char *s)
     return w;
 }
 
+/* alias for one path component: head (as much as fits in cap bytes) + token
+   + extension.  -1 if out of tokens. */
+#define ALIAS_CAP 200
+#define ALIAS_MIN 24          /* never shorten a component below this */
+#define APATH_LIM 247         /* WinFD expects A paths below MAX_PATH; folders keep room for a 12-byte name like CreateDirectory */
+static int is_combining(WCHAR ch);
+static int alias_comp(const WCHAR *c, int n, char *o, int cap)
+{
+    int end = n, elen = 0;
+    for (int k = n - 1; k > 0 && n - k <= 16; k--)
+        if (c[k] == L'.') {
+            int l = w2a(c + k, n - k, NULL, 0);
+            if (l <= 48) { end = k; elen = l; }
+            break;
+        }
+    int i = 0, plen = 0;
+    while (i < end) {
+        int step = (c[i] >= 0xD800 && c[i] <= 0xDBFF && i + 1 < end && c[i + 1] >= 0xDC00 && c[i + 1] <= 0xDFFF) ? 2 : 1;
+        int b = w2a(c + i, step, NULL, 0);
+        if (plen + b + 4 + elen > cap || i + step >= end) break;
+        plen += b; i += step;
+    }
+    while (i > 0 && is_combining(c[i])) {      /* keep a base with its marks */
+        i--;
+        if (i > 0 && c[i] >= 0xDC00 && c[i] <= 0xDFFF && c[i - 1] >= 0xD800 && c[i - 1] <= 0xDBFF) i--;
+    }
+    int id = tok_add(c + i, end - i);
+    if (id < 0) return -1;
+    int pos = w2a(c, i, o, ALIAS_CAP + 8);
+    pos += esc(TOK_BASE + (unsigned)id, (unsigned char *)o + pos);
+    pos += w2a(c + end, n - end, o + pos, ALIAS_CAP + 8 - pos);
+    return pos;
+}
+
+/* One component c[0..n) whose parent path takes par bytes (without the
+   separator) in the A form.  WinFD was written for A paths of at most
+   APATH_LIM bytes (more crashes it), so a component that is longer than 259
+   bytes, or that would push the full path past APATH_LIM, becomes an alias.
+   The result depends only on (component, par), so a name listed by
+   FindFirstFileA and the same name inside a path from GetCurrentDirectoryA
+   always get the same alias.  Returns the length written to o (size
+   ALIAS_CAP + 8), or -1 when the plain form is to be used (length *plain). */
+static int comp_out(const WCHAR *c, int n, int par, char *o, int *plain)
+{
+    int n0 = w2a(c, n, NULL, 0);
+    *plain = n0;
+    int avail = APATH_LIM - par - 1;
+    if (n0 < MAX_PATH && n0 <= avail) return -1;
+    int cap = avail / 2;                      /* leave half of the room for what is below */
+    if (cap < ALIAS_MIN) cap = ALIAS_MIN;
+    if (cap > ALIAS_CAP) cap = ALIAS_CAP;
+    if (n0 <= cap) return -1;
+    return alias_comp(c, n, o, cap);
+}
+
+/* w2a, but path components too long for WinFD become aliases (see TOK_BASE
+   and comp_out).  Deterministic: the same path always gives the same result. */
+static int w2a_names(const WCHAR *src, int srclen, char *dst, int dstsize)
+{
+    if (srclen < 0) srclen = lstrlenW(src) + 1;
+    int pos = 0;
+    for (int i = 0; i < srclen;) {
+        int j = i;
+        while (j < srclen && src[j] && src[j] != L'\\' && src[j] != L'/') j++;
+        char al[ALIAS_CAP + 8];
+        int n, a = (j > i) ? comp_out(src + i, j - i, pos > 0 ? pos - 1 : 0, al, &n) : -1;
+        if (j == i) n = 0;
+        if (a >= 0) {
+            if (dst && dstsize) {
+                if (pos + a > dstsize) { SetLastError(ERROR_INSUFFICIENT_BUFFER); return 0; }
+                memcpy(dst + pos, al, a);
+            }
+            pos += a;
+        } else if (j > i) {
+            if (dst && dstsize) {
+                if (pos + n > dstsize || !w2a(src + i, j - i, dst + pos, dstsize - pos)) { SetLastError(ERROR_INSUFFICIENT_BUFFER); return 0; }
+            }
+            pos += n;
+        }
+        if (j < srclen) {                          /* separator or NUL */
+            if (dst && dstsize) {
+                if (pos + 1 > dstsize) { SetLastError(ERROR_INSUFFICIENT_BUFFER); return 0; }
+                dst[pos] = (char)src[j];
+            }
+            pos++; j++;
+        }
+        i = j;
+    }
+    return pos;
+}
+
 /* copy a W result into an A buffer of size cb; fallback to lossy if too long */
 static void put_a(const WCHAR *w, char *dst, int cb)
 {
     if (!dst || cb <= 0) return;
-    if (!w2a(w, -1, dst, cb)) {
+    if (!w2a_names(w, -1, dst, cb)) {
         if (!WideCharToMultiByte(CP_ACP, 0, w, -1, dst, cb, NULL, NULL)) dst[0] = 0;
         dst[cb - 1] = 0;
     }
 }
 
 /* ------------------------------------------------------- kernel32 hooks */
-static void fd_w2a(const WIN32_FIND_DATAW *w, WIN32_FIND_DATAA *a)
+static WCHAR *dupwp(const char *s);
+/* cFileName for a listing whose parent path is par bytes long (A form) */
+static void name_a(const WCHAR *w, char *dst, int par)
+{
+    char al[ALIAS_CAP + 8];
+    int n, k = comp_out(w, lstrlenW(w), par, al, &n);
+    if (k >= 0 && k < MAX_PATH) { memcpy(dst, al, k); dst[k] = 0; return; }
+    if (!w2a(w, -1, dst, MAX_PATH)) put_a(w, dst, MAX_PATH);
+}
+
+static void fd_w2a_par(const WIN32_FIND_DATAW *w, WIN32_FIND_DATAA *a, int par);
+static void fd_w2a(const WIN32_FIND_DATAW *w, WIN32_FIND_DATAA *a) { fd_w2a_par(w, a, 0); }
+static void fd_w2a_par(const WIN32_FIND_DATAW *w, WIN32_FIND_DATAA *a, int par)
 {
     a->dwFileAttributes = w->dwFileAttributes;
     a->ftCreationTime = w->ftCreationTime;
@@ -214,17 +404,47 @@ static void fd_w2a(const WIN32_FIND_DATAW *w, WIN32_FIND_DATAA *a)
     a->nFileSizeLow = w->nFileSizeLow;
     a->dwReserved0 = w->dwReserved0;
     a->dwReserved1 = w->dwReserved1;
-    put_a(w->cFileName, a->cFileName, MAX_PATH);
+    name_a(w->cFileName, a->cFileName, par);
     if (!w2a(w->cAlternateFileName, -1, a->cAlternateFileName, 14)) a->cAlternateFileName[0] = 0;
 }
 
+/* parent length (A bytes) of each open find handle, for FindNextFileA */
+#define NFIND 64
+static struct { HANDLE h; int par; } g_find[NFIND];
+static int g_findNext;
+static SRWLOCK g_findlock = SRWLOCK_INIT;
+static int find_par(HANDLE h)
+{
+    int r = 0;
+    AcquireSRWLockShared(&g_findlock);
+    for (int i = 0; i < NFIND; i++) if (g_find[i].h == h) { r = g_find[i].par; break; }
+    ReleaseSRWLockShared(&g_findlock);
+    return r;
+}
+static void find_set(HANDLE h, int par)
+{
+    AcquireSRWLockExclusive(&g_findlock);
+    int k = -1;
+    for (int i = 0; i < NFIND; i++) if (g_find[i].h == h) { k = i; break; }
+    if (k < 0) { k = g_findNext; g_findNext = (g_findNext + 1) % NFIND; }
+    g_find[k].h = h; g_find[k].par = par;
+    ReleaseSRWLockExclusive(&g_findlock);
+}
+static int pattern_par(const char *pat);
+
 static HANDLE WINAPI H_FindFirstFileA(LPCSTR name, LPWIN32_FIND_DATAA fd)
 {
-    WCHAR *w = dupw(name);
+    WCHAR *w = dupwp(name);
     WIN32_FIND_DATAW fw;
     HANDLE h = FindFirstFileW(w, &fw);
     xfree(w);
-    if (h != INVALID_HANDLE_VALUE) fd_w2a(&fw, fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        int par = pattern_par(name);
+        find_set(h, par);
+        fd_w2a_par(&fw, fd, par);
+        SetLastError(e);
+    }
     return h;
 }
 
@@ -232,23 +452,155 @@ static BOOL WINAPI H_FindNextFileA(HANDLE h, LPWIN32_FIND_DATAA fd)
 {
     WIN32_FIND_DATAW fw;
     BOOL r = FindNextFileW(h, &fw);
-    if (r) fd_w2a(&fw, fd);
+    if (r) fd_w2a_par(&fw, fd, find_par(h));
     return r;
 }
 
 static HANDLE WINAPI H_FindFirstFileExA(LPCSTR name, FINDEX_INFO_LEVELS lv, LPVOID fd, FINDEX_SEARCH_OPS op, LPVOID filt, DWORD fl)
 {
-    WCHAR *w = dupw(name);
+    WCHAR *w = dupwp(name);
     WIN32_FIND_DATAW fw;
     HANDLE h = FindFirstFileExW(w, lv, &fw, op, filt, fl);
     xfree(w);
-    if (h != INVALID_HANDLE_VALUE) fd_w2a(&fw, (LPWIN32_FIND_DATAA)fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        int par = pattern_par(name);
+        find_set(h, par);
+        fd_w2a_par(&fw, (LPWIN32_FIND_DATAA)fd, par);
+        SetLastError(e);
+    }
     return h;
+}
+
+/* ---- long paths (v13)
+   A folder whose full path is near MAX_PATH characters cannot be listed with
+   the plain W APIs ("folder\*" is too long).  Paths handed to Windows get the
+   \\?\ prefix when they are long, and a current directory too long for
+   SetCurrentDirectoryW is kept here (g_vcwd) and used for relative paths. */
+#define LONGP 240
+static WCHAR *g_vcwd;                 /* virtual current directory, or NULL */
+static SRWLOCK g_cwdlock = SRWLOCK_INIT;
+
+static int is_rel(const WCHAR *w)
+{
+    if (!w[0]) return 0;
+    if ((w[0] == L'\\' || w[0] == L'/')) return 0;          /* rooted / UNC */
+    if (w[1] == L':') return 0;                               /* X: or X:\ */
+    return 1;
+}
+
+/* absolute, normalized form of w (allocated), honoring g_vcwd; NULL on failure */
+static WCHAR *full_w(const WCHAR *w)
+{
+    WCHAR *src = NULL;
+    AcquireSRWLockShared(&g_cwdlock);
+    if (g_vcwd && is_rel(w)) {
+        int a = lstrlenW(g_vcwd), b = lstrlenW(w);
+        src = (WCHAR *)xalloc((a + b + 2) * sizeof(WCHAR));
+        lstrcpyW(src, g_vcwd);
+        if (a && src[a - 1] != L'\\') lstrcatW(src, L"\\");
+        lstrcatW(src, w);
+    } else if (g_vcwd && (w[0] == L'\\' || w[0] == L'/') && w[1] != L'\\' && w[1] != L'/' && g_vcwd[1] == L':') {
+        int b = lstrlenW(w);                                  /* "\x" = root of the current drive */
+        src = (WCHAR *)xalloc((b + 3) * sizeof(WCHAR));
+        src[0] = g_vcwd[0]; src[1] = L':'; lstrcpyW(src + 2, w);
+    }
+    ReleaseSRWLockShared(&g_cwdlock);
+    const WCHAR *in = src ? src : w;
+    DWORD n = GetFullPathNameW(in, 0, NULL, NULL);
+    WCHAR *out = NULL;
+    if (n) {
+        out = (WCHAR *)xalloc((n + 1) * sizeof(WCHAR));
+        DWORD r = GetFullPathNameW(in, n + 1, out, NULL);
+        if (!r || r > n) { xfree(out); out = NULL; }
+    }
+    xfree(src);
+    return out;
+}
+
+/* w (allocated by dupw) -> a form the W APIs accept even when long */
+static WCHAR *lpfix(WCHAR *w)
+{
+    if (!w || !w[0]) return w;
+    if (w[0] == L'\\' && w[1] == L'\\' && (w[2] == L'?' || w[2] == L'.') && w[3] == L'\\') return w;
+    int vc = g_vcwd != NULL && is_rel(w);
+    if (lstrlenW(w) < LONGP && !is_rel(w)) return w;
+    WCHAR *f = full_w(w);
+    if (!f) return w;
+    int n = lstrlenW(f);
+    if (n < LONGP) {                        /* short enough: keep what the caller gave */
+        if (vc) { xfree(w); return f; }       /* ... unless it is relative to g_vcwd */
+        xfree(f); return w;
+    }
+    WCHAR *o = (WCHAR *)xalloc((n + 8) * sizeof(WCHAR));
+    if (f[0] == L'\\' && f[1] == L'\\') { lstrcpyW(o, L"\\\\?\\UNC\\"); lstrcatW(o, f + 2); }
+    else if (f[1] == L':') { lstrcpyW(o, L"\\\\?\\"); lstrcatW(o, f); }
+    else { xfree(o); xfree(f); return w; }
+    xfree(f); xfree(w);
+    return o;
+}
+static WCHAR *dupwp(const char *s) { return lpfix(dupw(s)); }
+
+/* A length of the folder a find pattern lists (without the trailing separator) */
+static int pattern_par(const char *pat)
+{
+    if (!pat) return 0;
+    const unsigned char *u = (const unsigned char *)pat;
+    int last = -1, len = lstrlenA(pat);
+    for (int i = 0; i < len;) {
+        if (u[i] == '\\' || u[i] == '/') last = i;
+        i += (is_lead(u[i]) && i + 1 < len) ? 2 : 1;
+    }
+    int absolute = (u[0] == '\\' || u[0] == '/') || (len >= 2 && u[1] == ':' && (u[2] == '\\' || u[2] == '/'));
+    if (absolute) return last > 0 ? last : 0;
+    /* relative: the current directory, as WinFD sees it, plus the pattern's own folders */
+    WCHAR *w = dupw(pat), *f = w ? full_w(w) : NULL;
+    int r = 0;
+    if (f) {
+        int n = lstrlenW(f);
+        while (n > 0 && f[n - 1] != L'\\' && f[n - 1] != L'/') n--;   /* drop the last part */
+        if (n > 3) n--;                                                 /* and its separator */
+        else if (n == 3) n = 2;                                         /* "X:\\" -> "X:" */
+        r = w2a_names(f, n, NULL, 0);
+    }
+    xfree(f); xfree(w);
+    return r;
+}
+
+static BOOL WINAPI H_SetCurrentDirectoryA(LPCSTR p)
+{
+    WCHAR *w = dupw(p);
+    WCHAR *f = w ? full_w(w) : NULL;
+    BOOL r = FALSE;
+    /* WinFD's own path buffers overflow (crash) at about 290 bytes; aliases keep
+       paths within APATH_LIM, but past many levels of very long names even the
+       shortest aliases do not fit, so refuse those folders like Windows does */
+    if (f && w2a_names(f, -1, NULL, 0) - 1 > APATH_LIM + 20) {
+        xfree(f); xfree(w);
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+    if (f && lstrlenW(f) < MAX_PATH - 2) {
+        r = SetCurrentDirectoryW(f);
+        if (r) { AcquireSRWLockExclusive(&g_cwdlock); xfree(g_vcwd); g_vcwd = NULL; ReleaseSRWLockExclusive(&g_cwdlock); }
+    } else if (f) {
+        WCHAR *x = lpfix(dupw(p));
+        DWORD at = GetFileAttributesW(x);
+        xfree(x);
+        if (at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY)) {
+            int n = lstrlenW(f);
+            if (n > 3 && f[n - 1] == L'\\') f[n - 1] = 0;
+            AcquireSRWLockExclusive(&g_cwdlock); xfree(g_vcwd); g_vcwd = f; f = NULL; ReleaseSRWLockExclusive(&g_cwdlock);
+            r = TRUE;
+        } else SetLastError(at == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_DIRECTORY);
+    } else r = SetCurrentDirectoryW(w);
+    xfree(f); xfree(w);
+    return r;
 }
 
 static HANDLE WINAPI H_CreateFileA(LPCSTR n, DWORD a, DWORD s, LPSECURITY_ATTRIBUTES sa, DWORD c, DWORD f, HANDLE t)
 {
-    WCHAR *w = dupw(n);
+    WCHAR *w = dupwp(n);
     HANDLE h = CreateFileW(w, a, s, sa, c, f, t);
     xfree(w);
     return h;
@@ -256,39 +608,39 @@ static HANDLE WINAPI H_CreateFileA(LPCSTR n, DWORD a, DWORD s, LPSECURITY_ATTRIB
 
 #define WRAP1(RT, NAME, FAIL)                                   \
     static RT WINAPI H_##NAME##A(LPCSTR p)                       \
-    { WCHAR *w = dupw(p); RT r = NAME##W(w); xfree(w); return r; }
+    { WCHAR *w = dupwp(p); RT r = NAME##W(w); xfree(w); return r; }
 WRAP1(BOOL, DeleteFile, FALSE)
 WRAP1(BOOL, RemoveDirectory, FALSE)
 WRAP1(DWORD, GetFileAttributes, INVALID_FILE_ATTRIBUTES)
-WRAP1(BOOL, SetCurrentDirectory, FALSE)
-WRAP1(UINT, GetDriveType, DRIVE_UNKNOWN)
+static UINT WINAPI H_GetDriveTypeA(LPCSTR p)
+{ WCHAR *w = dupw(p); UINT r = GetDriveTypeW(w); xfree(w); return r; }
 
 static BOOL WINAPI H_SetFileAttributesA(LPCSTR p, DWORD at)
-{ WCHAR *w = dupw(p); BOOL r = SetFileAttributesW(w, at); xfree(w); return r; }
+{ WCHAR *w = dupwp(p); BOOL r = SetFileAttributesW(w, at); xfree(w); return r; }
 
 static BOOL WINAPI H_GetFileAttributesExA(LPCSTR p, GET_FILEEX_INFO_LEVELS l, LPVOID i)
-{ WCHAR *w = dupw(p); BOOL r = GetFileAttributesExW(w, l, i); xfree(w); return r; }
+{ WCHAR *w = dupwp(p); BOOL r = GetFileAttributesExW(w, l, i); xfree(w); return r; }
 
 static BOOL WINAPI H_CreateDirectoryA(LPCSTR p, LPSECURITY_ATTRIBUTES sa)
-{ WCHAR *w = dupw(p); BOOL r = CreateDirectoryW(w, sa); xfree(w); return r; }
+{ WCHAR *w = dupwp(p); BOOL r = CreateDirectoryW(w, sa); xfree(w); return r; }
 
 static BOOL WINAPI H_CreateDirectoryExA(LPCSTR t, LPCSTR p, LPSECURITY_ATTRIBUTES sa)
-{ WCHAR *a = dupw(t), *b = dupw(p); BOOL r = CreateDirectoryExW(a, b, sa); xfree(a); xfree(b); return r; }
+{ WCHAR *a = dupwp(t), *b = dupwp(p); BOOL r = CreateDirectoryExW(a, b, sa); xfree(a); xfree(b); return r; }
 
 static BOOL WINAPI H_CopyFileA(LPCSTR s, LPCSTR d, BOOL f)
-{ WCHAR *a = dupw(s), *b = dupw(d); BOOL r = CopyFileW(a, b, f); xfree(a); xfree(b); return r; }
+{ WCHAR *a = dupwp(s), *b = dupwp(d); BOOL r = CopyFileW(a, b, f); xfree(a); xfree(b); return r; }
 
 static BOOL WINAPI H_CopyFileExA(LPCSTR s, LPCSTR d, LPPROGRESS_ROUTINE pr, LPVOID data, LPBOOL cancel, DWORD fl)
-{ WCHAR *a = dupw(s), *b = dupw(d); BOOL r = CopyFileExW(a, b, pr, data, cancel, fl); xfree(a); xfree(b); return r; }
+{ WCHAR *a = dupwp(s), *b = dupwp(d); BOOL r = CopyFileExW(a, b, pr, data, cancel, fl); xfree(a); xfree(b); return r; }
 
 static BOOL WINAPI H_MoveFileA(LPCSTR s, LPCSTR d)
-{ WCHAR *a = dupw(s), *b = dupw(d); BOOL r = MoveFileW(a, b); xfree(a); xfree(b); return r; }
+{ WCHAR *a = dupwp(s), *b = dupwp(d); BOOL r = MoveFileW(a, b); xfree(a); xfree(b); return r; }
 
 static BOOL WINAPI H_MoveFileExA(LPCSTR s, LPCSTR d, DWORD fl)
-{ WCHAR *a = dupw(s), *b = dupw(d); BOOL r = MoveFileExW(a, b, fl); xfree(a); xfree(b); return r; }
+{ WCHAR *a = dupwp(s), *b = dupwp(d); BOOL r = MoveFileExW(a, b, fl); xfree(a); xfree(b); return r; }
 
 static HANDLE WINAPI H_FindFirstChangeNotificationA(LPCSTR p, BOOL sub, DWORD fl)
-{ WCHAR *w = dupw(p); HANDLE r = FindFirstChangeNotificationW(w, sub, fl); xfree(w); return r; }
+{ WCHAR *w = dupwp(p); HANDLE r = FindFirstChangeNotificationW(w, sub, fl); xfree(w); return r; }
 
 static BOOL WINAPI H_GetDiskFreeSpaceA(LPCSTR p, LPDWORD a, LPDWORD b, LPDWORD c, LPDWORD d)
 { WCHAR *w = dupw(p); BOOL r = GetDiskFreeSpaceW(w, a, b, c, d); xfree(w); return r; }
@@ -308,9 +660,9 @@ static BOOL WINAPI H_GetVolumeInformationA(LPCSTR root, LPSTR vol, DWORD nv, LPD
 /* helper for APIs returning a path in an A buffer (count incl NUL when too small) */
 static DWORD ret_path(const WCHAR *wres, LPSTR buf, DWORD n)
 {
-    int need = w2a(wres, -1, NULL, 0);
+    int need = w2a_names(wres, -1, NULL, 0);
     if (!buf || (int)n < need) return (DWORD)need;
-    w2a(wres, -1, buf, (int)n);
+    w2a_names(wres, -1, buf, (int)n);
     return (DWORD)(need - 1);
 }
 
@@ -318,11 +670,12 @@ static DWORD ret_path(const WCHAR *wres, LPSTR buf, DWORD n)
 static DWORD WINAPI H_GetFullPathNameA(LPCSTR p, DWORD n, LPSTR buf, LPSTR *part)
 {
     WCHAR *w = dupw(p), *wb = (WCHAR *)xalloc(BIGPATH * sizeof(WCHAR)), *wp = NULL;
+    if (g_vcwd && w) { WCHAR *f = full_w(w); if (f) { xfree(w); w = f; } }
     DWORD r = GetFullPathNameW(w, BIGPATH, wb, &wp);
     DWORD ret = 0;
     if (r && r < BIGPATH) {
         ret = ret_path(wb, buf, n);
-        if (buf && ret < n && part) *part = wp ? buf + w2a(wb, (int)(wp - wb), NULL, 0) : NULL;
+        if (buf && ret < n && part) *part = wp ? buf + w2a_names(wb, (int)(wp - wb), NULL, 0) : NULL;
     }
     xfree(w); xfree(wb);
     return ret;
@@ -331,6 +684,13 @@ static DWORD WINAPI H_GetFullPathNameA(LPCSTR p, DWORD n, LPSTR buf, LPSTR *part
 static DWORD WINAPI H_GetCurrentDirectoryA(DWORD n, LPSTR buf)
 {
     WCHAR wb[BIGPATH / 8];
+    AcquireSRWLockShared(&g_cwdlock);
+    if (g_vcwd && lstrlenW(g_vcwd) < BIGPATH / 8) {
+        lstrcpyW(wb, g_vcwd);
+        ReleaseSRWLockShared(&g_cwdlock);
+        return ret_path(wb, buf, n);
+    }
+    ReleaseSRWLockShared(&g_cwdlock);
     DWORD r = GetCurrentDirectoryW(BIGPATH / 8, wb);
     if (!r || r >= BIGPATH / 8) return 0;
     return ret_path(wb, buf, n);
@@ -368,7 +728,7 @@ static DWORD WINAPI H_SearchPathA(LPCSTR path, LPCSTR file, LPCSTR ext, DWORD n,
     DWORD r = SearchPathW(a, b, c, BIGPATH, wb, &wp), ret = 0;
     if (r && r < BIGPATH) {
         ret = ret_path(wb, buf, n);
-        if (buf && ret < n && part) *part = wp ? buf + w2a(wb, (int)(wp - wb), NULL, 0) : NULL;
+        if (buf && ret < n && part) *part = wp ? buf + w2a_names(wb, (int)(wp - wb), NULL, 0) : NULL;
     }
     xfree(a); xfree(b); xfree(c); xfree(wb);
     return ret;
@@ -571,10 +931,10 @@ static UINT WINAPI H_DragQueryFileA(HDROP hd, UINT i, LPSTR buf, UINT cch)
     if (!n) return 0;
     WCHAR *w = (WCHAR *)xalloc((n + 1) * sizeof(WCHAR));
     DragQueryFileW(hd, i, w, n + 1);
-    int need = w2a(w, -1, NULL, 0) - 1;
+    int need = w2a_names(w, -1, NULL, 0) - 1;
     UINT ret;
     if (!buf || !cch) ret = (UINT)need;
-    else if ((UINT)need < cch) { w2a(w, -1, buf, (int)cch); ret = (UINT)need; }
+    else if ((UINT)need < cch) { w2a_names(w, -1, buf, (int)cch); ret = (UINT)need; }
     else { put_a(w, buf, (int)cch); ret = (UINT)lstrlenA(buf); }
     xfree(w);
     return ret;
@@ -652,6 +1012,7 @@ static BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT opt, const RECT *rc,
                cells it really needs (measured, rounded up so the glyph never
                overlaps the next char) and pass the rest on as slack, like a
                combining mark. */
+            if (cp > 0x10FFFF) cp = 0x2026;          /* long-name token: drawn as an ellipsis */
             int full = adv;
             if (!(nw > 0 && cp < 0x10000 && is_combining((WCHAR)cp)) && adv >= 4) {
                 WCHAR m[2]; int mn = 1;
