@@ -60,10 +60,10 @@ WinFD 本体と、改造した `WinFD.exe` は含めていません。`WinFD.exe
 ## ビルド済みの version.dll
 Unicode ファイル名対応と UTF-8 zip 対応の `version.dll`（32bit）は、GitHub の Releases から入手できます。自分でビルドする必要はありません。
 
-- 配布ファイル: `wfdu-v10.zip`（`version.dll`、`LICENSE`、`README.txt`）
-- `version.dll`（v10）の SHA-256: `46124ad80111ed352a3cdb7d152225db65e1f220ea14ccefbc5a5198d2cc0ea4`
-- v11（簡体字・絵文字などの後ろに空白が見える問題の修正）、v12（パスに CP932 に無い文字があると、メディア再生ができない問題の修正）、v13（長い名前が `?` になる問題と、長い名前のフォルダが空白になり操作できない問題の修正）は、まだ Releases に置いていません。今の `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると v13 ができます（SHA-256 `964c33c2bb93278a0322e34272b0c93c0efea92bccd13ca9fdecd6bbc1b07bdc`）。
-- v10 には、ビュワーの検索で固まる不具合の対策（v9）と、濁点などの結合文字を含む名前の表示の修正（v10）が入っています。
+- 配布ファイル: `wfdu-v13.zip`（`version.dll`、`LICENSE`、`README.txt`）
+- `version.dll`（v13）の SHA-256: `964c33c2bb93278a0322e34272b0c93c0efea92bccd13ca9fdecd6bbc1b07bdc`
+- 今の `unicode-mod/src` を `unicode-mod/build.ps1` でビルドすると、同じ SHA-256 のファイルができます。
+- v10 からの変更: 簡体字・絵文字などの後ろに空白が見える問題の修正（v11）、パスにそれらの文字があるとメディア再生ができない問題の修正（v12）、長い名前が `?` になる問題と、長い名前のフォルダが空白になり操作できない問題の修正（v13）。
 - 電子署名はしていません。入手したら、SHA-256 を確かめてから使ってください。
 - 上の「無保証」のとおり、動作は保証しません。
 
