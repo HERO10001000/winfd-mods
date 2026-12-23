@@ -1093,6 +1093,7 @@ static int WINAPI H_DrawTextA(HDC dc, LPCSTR s, int c, LPRECT rc, UINT fmt)
 #include "shlink.c"
 #include "clipbd.c"
 #include "heapfix.c"
+#include "codefix.c"
 
 /* 7-zip32.dll 19.00+ calls SetDefaultDllDirectories(SYSTEM32 | USER_DIRS) for the
    whole process; WinFD could then no longer load archiver DLLs / WfdTool.dll from
@@ -1445,6 +1446,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID res)
         if (g_windirLen && g_windir[g_windirLen - 1] == L'\\') g_windir[--g_windirLen] = 0;
         init_hooks();
         logf("wfdu attach");
+        logf("codefix: %d (3 = search and selection)", codefix(g_main));
         g_exedirLen = (int)GetModuleFileNameW(g_main, g_exedir, MAX_PATH);
         if (g_exedirLen >= MAX_PATH) g_exedirLen = 0;
         while (g_exedirLen && g_exedir[g_exedirLen - 1] != L'\\') g_exedirLen--;

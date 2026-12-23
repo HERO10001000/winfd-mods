@@ -19,16 +19,15 @@
  *
  * Each size occurs only once with LPTR in WinFD.exe (b627 and p5), so the
  * calls are matched by size, from WinFD.exe only.  Larger blocks change
- * nothing else.  Not fixed: the same search copies the line into a 384-byte
- * stack buffer, so a viewer line of about 380 characters or more would still
- * overflow the stack.
+ * nothing else.  The same search also overflows two stack buffers; codefix.c
+ * fixes that.
  */
 static int caller_is_main(void *ra);
 
 static HLOCAL WINAPI H_LocalAlloc(UINT fl, SIZE_T n)
 {
     if (fl == LPTR && (n == 0x1A00 || n == 0x320) && caller_is_main(__builtin_return_address(0))) {
-        SIZE_T m = n == 0x1A00 ? 0x2A00 : 0x1000;
+        SIZE_T m = n == 0x1A00 ? 0x2A00 : 0x2000;
         static LONG logged[2];
         if (!InterlockedExchange(&logged[n == 0x320], 1)) logf("heapfix: LocalAlloc %lx -> %lx", (DWORD)n, (DWORD)m);
         n = m;

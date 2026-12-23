@@ -33,6 +33,7 @@ try {
     T 'test_clip.exe' @("$w\t3")
     T 'test_mci.exe' @()
     T 'test_long.exe' @()
+    if (Test-Path "$WinFD\WinFD.exe") { T 'test_codefix.exe' @("$WinFD\WinFD.exe") }
     if (Test-Path "$w\WfdTool.dll") {
         T 'test_wfdtool.exe' @("$w\t4")
         T 'test_prop.exe' @("$w\t5")
